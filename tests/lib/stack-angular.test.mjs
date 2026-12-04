@@ -109,21 +109,27 @@ test('angular starter: every dependency is pinned exactly and the lockfile exist
   assert.ok(direct.vitest && direct.jsdom && direct['@vitest/coverage-v8']);
 });
 
-test('the angular starter overrides minimatch with the patched 11.0.1 (GHSA-g3hv-75wg-m249)', () => {
+test('the angular starter overrides cross-spawn and minimatch with the patched versions (GHSA-ghv9-86vm-4v8m, GHSA-cf2h-pxjq-68xw, GHSA-c859-jr93-m5j4, GHSA-g3hv-75wg-m249)', () => {
   const pkg = JSON.parse(starterFile('package.json'));
-  assert.deepEqual(pkg.overrides, { minimatch: '11.0.1' });
+  assert.deepEqual(pkg.overrides, { 'cross-spawn': '7.1.0', minimatch: '11.0.8' });
   const lock = JSON.parse(starterFile('package-lock.json'));
-  assert.equal(lock.packages['node_modules/minimatch'].version, '11.0.1');
-  // No copy in the vulnerable range >= 7.0.0, < 11.0.1 stays nested anywhere in the lock.
+  assert.equal(lock.packages['node_modules/minimatch'].version, '11.0.8');
+  assert.equal(lock.packages['node_modules/cross-spawn'].version, '7.1.0');
+  const ver = (v) => v.split('.').map(Number);
+  // No copy in a vulnerable range stays anywhere in the lock: minimatch 7.0.0 to 11.0.7, cross-spawn 7.0.0 to below 7.1.0.
   for (const [path, entry] of Object.entries(lock.packages)) {
-    if (!path.endsWith('node_modules/minimatch')) continue;
-    const [major, minor, patch] = entry.version.split('.').map(Number);
-    const vulnerable = major >= 7 && (major < 11 || (major === 11 && minor === 0 && patch < 1));
-    assert.ok(!vulnerable, `${path}: ${entry.version}`);
+    const [major, minor, patch] = ver(entry.version);
+    if (path.endsWith('node_modules/minimatch')) {
+      const vulnerable = major >= 7 && (major < 11 || (major === 11 && (minor < 0 || (minor === 0 && patch <= 7))));
+      assert.ok(!vulnerable, `${path}: ${entry.version}`);
+    }
+    if (path.endsWith('node_modules/cross-spawn')) {
+      assert.ok(!(major === 7 && minor === 0), `${path}: ${entry.version}`);
+    }
   }
-  // The transitive package of the override stays within the 14-day cooldown (1.0.3, 2026-10-28; 1.1.0 was too new).
+  // Cooldown: nonrecursive-glob-match 1.1.0 (2026-11-05) is older than 14 days. cross-spawn 7.1.0 (2026-11-28) is the one security-release exception.
   const glob = Object.entries(lock.packages).filter(([path]) => path.endsWith('node_modules/@isaacs/nonrecursive-glob-match'));
-  assert.deepEqual(glob.map(([, entry]) => entry.version), ['1.0.3']);
+  assert.deepEqual(glob.map(([, entry]) => entry.version), ['1.1.0']);
 });
 
 test('angular starter: .gitattributes forces LF', () => {
