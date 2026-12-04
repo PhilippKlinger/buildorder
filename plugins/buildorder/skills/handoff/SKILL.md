@@ -1,7 +1,7 @@
 ---
 name: handoff
 description: Session end in a Buildorder workspace (a folder with .claude/workspace.json). Checks the git state of all repos, updates the workspace docs and writes the handoff file. Use only at the end of a session inside a Buildorder workspace.
-allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/buildorder.mjs" status*), PowerShell(node "${CLAUDE_PLUGIN_ROOT}/scripts/buildorder.mjs" status*), Read, Edit, Write
+allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/buildorder.mjs" status*), PowerShell(node "${CLAUDE_PLUGIN_ROOT}/scripts/buildorder.mjs" status*), Read
 ---
 
 # Handoff
@@ -57,3 +57,5 @@ Handoff written. Start the next session with /buildorder:kickoff.
 
 - The conversation is not the source. If the context was compacted, read the git log and the files instead of recalling.
 - Code repos are the user's call: no commits there without an answer to step 3.
+- Doc writes are not pre-approved: each Edit or Write asks the user, which is expected. Never write the docs through
+  shell commands instead.
