@@ -5,6 +5,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project follows [Semantic Versioning](https://semver.org/). Versions below 1.0.0 are pre-releases;
 interfaces may change.
 
+## [Unreleased]
+
+### Security
+
+- React starter: overrides `cross-spawn` 7.1.0 (GHSA-ghv9-86vm-4v8m) and `minimatch` 11.0.8 (GHSA-cf2h-pxjq-68xw, GHSA-c859-jr93-m5j4); `cross-spawn` 7.1.0 is a security release and skips the 14-day cooldown.
+- Angular starter: same overrides, which also keep the patched `minimatch` for GHSA-g3hv-75wg-m249.
+
 ## [1.3.1] - 2026-11-13
 
 ### Fixed

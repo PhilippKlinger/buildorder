@@ -35,6 +35,9 @@ updates:
       # The starter stays on the Django LTS line; moving to the next LTS is a deliberate change.
       - dependency-name: "django"
         update-types: ["version-update:semver-major"]
+      # Majors wait until after the application phase (decision 2026-12-04).
+      - dependency-name: "gunicorn"
+        update-types: ["version-update:semver-major"]
   # The base image of the django module's Dockerfile.
   - package-ecosystem: "docker"
     directory: "/plugins/buildorder/standard/stacks/django/docker"
