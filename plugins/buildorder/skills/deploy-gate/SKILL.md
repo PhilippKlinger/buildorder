@@ -43,8 +43,8 @@ Run all six, then judge. `gh` and `git` commands ask the user for permission: th
 The deploy target decides what applies. Take it from the deploy workflow present in `.github/workflows/` of the repo
 (look with Glob): `deployment-webspace.yml` means `webspace`, `deployment.yml` means `container`. Only when neither exists, read it
 from the read-only `node "${CLAUDE_PLUGIN_ROOT}/scripts/buildorder.mjs" plan "<repo folder>"` output, field `deploy`
-(then `paas` or `none`; a `container` or `webspace` there means the deploy workflow is missing). The plan alone cannot tell
-webspace from container, because both have an image: the workflow file decides.
+(then `paas` or `none`; a `container` or `webspace` there means the deploy workflow is missing). A plan without a recorded
+target (`standards.deploy` of the repo entry) cannot tell webspace from container, because both have an image: the workflow file decides.
 
 - `container`: all six checks; the deploy workflow is `.github/workflows/deployment.yml`.
 - `webspace`: no compose file; the deploy workflow is `.github/workflows/deployment-webspace.yml`.
