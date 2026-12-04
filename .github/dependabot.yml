@@ -35,7 +35,7 @@ updates:
       # The starter stays on the Django LTS line; moving to the next LTS is a deliberate change.
       - dependency-name: "django"
         update-types: ["version-update:semver-major"]
-      # gunicorn majors are adopted deliberately, not by Dependabot (decision 2026-12-04).
+      # gunicorn majors change server behaviour; they are adopted by hand after a review, not by Dependabot.
       - dependency-name: "gunicorn"
         update-types: ["version-update:semver-major"]
   # The base image of the django module's Dockerfile.
