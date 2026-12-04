@@ -52,11 +52,11 @@ flowchart LR
 ## Installation
 
 ```text
-/plugin marketplace add PhilippKlinger/buildorder#v1.3.1
+/plugin marketplace add PhilippKlinger/buildorder#v1.3.2
 /plugin install buildorder@buildorder
 ```
 
-`#v1.3.1` pins the marketplace to that release tag; without it, the marketplace follows `main`.
+`#v1.3.2` pins the marketplace to that release tag; without it, the marketplace follows `main`.
 Install the plugin at user scope (the default of `claude plugin install`). To turn it off for one project,
 disable it there with `/plugin` (project scope).
 

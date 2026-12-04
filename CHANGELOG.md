@@ -5,12 +5,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project follows [Semantic Versioning](https://semver.org/). Versions below 1.0.0 are pre-releases;
 interfaces may change.
 
-## [Unreleased]
+## [1.3.2] - 2026-12-04
 
 ### Security
 
 - React starter: overrides `cross-spawn` 7.1.0 (GHSA-ghv9-86vm-4v8m) and `minimatch` 11.0.8 (GHSA-cf2h-pxjq-68xw, GHSA-c859-jr93-m5j4); `cross-spawn` 7.1.0 is a security release and skips the 14-day cooldown.
-- Angular starter: same overrides, which also keep the patched `minimatch` for GHSA-g3hv-75wg-m249.
+- Angular starter: overrides `cross-spawn` 7.1.0 (GHSA-ghv9-86vm-4v8m) and `minimatch` 11.0.8 (GHSA-cf2h-pxjq-68xw, GHSA-c859-jr93-m5j4, GHSA-g3hv-75wg-m249).
+
+### Changed
+
+- Generated pipelines pin newer actions: CodeQL 4.39.4, dependency-review 5.0.1 and setup-go 7.1.0.
+- Django starter: `psycopg[binary]` 3.3.9 and `ruff` 0.17.6.
+- `SECURITY.md`: only the latest release is supported; fixes ship as a new patch release.
+- README: `## Table of Contents` with every section, an `## Architecture` section and `## Related repositories`.
 
 ## [1.3.1] - 2026-11-13
 
@@ -185,6 +192,9 @@ First pre-release.
   handoff reminder on stop.
 - Skills: `/buildorder:init`, `kickoff`, `handoff`, `assess`, `review` and `secure`.
 
+[1.3.2]: https://github.com/PhilippKlinger/buildorder/releases/tag/v1.3.2
+[1.3.1]: https://github.com/PhilippKlinger/buildorder/releases/tag/v1.3.1
+[1.3.0]: https://github.com/PhilippKlinger/buildorder/releases/tag/v1.3.0
 [1.2.0]: https://github.com/PhilippKlinger/buildorder/releases/tag/v1.2.0
 [1.1.0]: https://github.com/PhilippKlinger/buildorder/releases/tag/v1.1.0
 [1.0.0]: https://github.com/PhilippKlinger/buildorder/releases/tag/v1.0.0

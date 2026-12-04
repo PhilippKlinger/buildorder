@@ -123,15 +123,17 @@ test('the react starter overrides cross-spawn and minimatch with the patched ver
   assert.equal(lock.packages['node_modules/minimatch'].version, '11.0.8');
   assert.equal(lock.packages['node_modules/cross-spawn'].version, '7.1.0');
   const ver = (v) => v.split('.').map(Number);
-  // No copy in a vulnerable range stays anywhere in the lock: minimatch 7.0.0 to 11.0.7, cross-spawn 7.0.0 to below 7.1.0.
+  // No copy in a vulnerable range stays anywhere in the lock: minimatch below 11.0.8, cross-spawn 7.0.x and below 6.0.7.
   for (const [path, entry] of Object.entries(lock.packages)) {
-    const [major, minor, patch] = ver(entry.version);
     if (path.endsWith('node_modules/minimatch')) {
-      const vulnerable = major >= 7 && (major < 11 || (major === 11 && (minor < 0 || (minor === 0 && patch <= 7))));
+      const [major, minor, patch] = ver(entry.version);
+      const vulnerable = major < 11 || (major === 11 && (minor === 0 && patch < 8));
       assert.ok(!vulnerable, `${path}: ${entry.version}`);
     }
     if (path.endsWith('node_modules/cross-spawn')) {
-      assert.ok(!(major === 7 && minor === 0), `${path}: ${entry.version}`);
+      const [major, minor, patch] = ver(entry.version);
+      const vulnerable = (major === 7 && minor === 0) || major < 6 || (major === 6 && minor === 0 && patch < 7);
+      assert.ok(!vulnerable, `${path}: ${entry.version}`);
     }
   }
   // Cooldown: nonrecursive-glob-match 1.1.0 (2026-11-05) is older than 14 days. cross-spawn 7.1.0 (2026-11-28) is the one security-release exception.
