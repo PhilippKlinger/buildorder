@@ -198,8 +198,10 @@ shell command writes, and files with the same name deeper in a repo, such as tem
 unstaged changes of tracked files, and the untracked files when a `git add` runs before the commit in the same
 command. It flags secret files by name (`.env`, private keys, `*.pem` and similar) and a fixed list of patterns
 (private keys, AWS, GitHub, Slack and Google keys, `sk-` API keys, Django `SECRET_KEY`, quoted passwords and
-tokens), and shows the findings masked. It fails closed: when git output cannot be read, or the command does not
-show which repo the commit goes to, the commit is denied with a hint for a form it can read.
+tokens), and shows the findings masked. It fails closed: when git output cannot be read, the command does not
+show which repo the commit goes to, or something other than a leading `cd`, `git add` or another commit runs
+before the commit (it may create files the scan cannot see yet), the commit is denied with a hint for a form it
+can read.
 
 Known limits:
 

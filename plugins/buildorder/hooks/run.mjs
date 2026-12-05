@@ -52,7 +52,10 @@ function fileStart(input) {
  * own), which is unsure. `ci`, any other option, a second folder change, a folder-change word
  * anywhere in another command (command cd, builtin cd), git anywhere else in a command (xargs git,
  * bash -c "git ..."), an add call with assignments, global options or another separator, GIT_*
- * assignments or commits into different folders are unsure.
+ * assignments or commits into different folders are unsure. So is a commit after any command but
+ * the leading cd, an add call or an earlier commit: the hook runs before the command, so a file
+ * that such a command creates or restores (cp .env.example .env, node gen.mjs, git stash pop,
+ * git mv) is not there yet for the guard to check.
  * Route (b), the rest of a commit is message text: when route (a) fails or is unsure, the raw text
  * up to and including the first plain `commit` word must fit the grammar as
  * `[cd <dir> sep] {add call sep} {assign} git {neutral flag | -C <dir>} commit`. The raw text
@@ -157,6 +160,7 @@ function grammarTargets(commands, cwd) {
   const targets = new Set();
   let base = cwd;
   let moved = false;
+  let other = false;
   let added = false;
   let forced = false;
   let addBefore = false;
@@ -183,6 +187,7 @@ function grammarTargets(commands, cwd) {
       // git inside another command (xargs git, bash -c "git ...", if/then) cannot be read, nor can a
       // folder change behind another word (command cd, builtin cd).
       if (words.some((w) => GIT_WORD.test(w) || DIR_CMDS.has(w.toLowerCase()))) return unsure;
+      other = true;
       continue;
     }
     const dirs = [];
@@ -196,9 +201,15 @@ function grammarTargets(commands, cwd) {
       } else if (!NEUTRAL.has(words[j])) break;
     }
     const sub = words[j];
-    if (sub === undefined) continue;
+    if (sub === undefined) {
+      other = true;
+      continue;
+    }
     if (sub.startsWith('-') || sub === 'ci') return unsure;
     if (sub === 'commit') {
+      // A command before the commit that is not the leading cd, an add call or a commit may create
+      // or restore files that are not there yet when the guard looks.
+      if (other) return unsure;
       targets.add(dirs.reduce((dir, next) => resolve(dir, next), base));
       addBefore ||= added;
       forceAddBefore ||= forced;
@@ -212,7 +223,7 @@ function grammarTargets(commands, cwd) {
       if (oddAdd) return unsure;
       added = true;
       forced ||= rest.some((w) => FORCE_FLAG.test(w));
-    }
+    } else other = true;
   }
   return targets.size > 1 ? unsure : { targets, addBefore, forceAddBefore };
 }

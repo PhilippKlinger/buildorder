@@ -210,6 +210,26 @@ test('without a git add first, untracked files are not part of the commit and no
   assertSilent(commit('git commit -am x', { cwd: app }));
 });
 
+test('a command that creates or restores files before the commit is denied, the guard cannot see them yet', () => {
+  const root = makeWorkspace();
+  const app = join(root, 'app');
+  write(app, { '.env.example': 'PORT=3000\n' });
+  commitAll(app);
+  // .env is not on disk when the hook runs: each of these would create or restore it, then commit it.
+  for (const command of [
+    'cp .env.example .env && git add -A && git commit -m x',
+    'node gen.mjs && git add . && git commit -m x',
+    'git stash pop && git commit -am x',
+    'git mv .env.example .env && git commit -am x',
+  ]) {
+    assert.match(assertDeny(commit(command, { cwd: app })), /Run the commit as its own command/, command);
+  }
+  // Controls: add and commit alone pass in the clean repo, and are denied once .env is on disk.
+  assertSilent(commit('git add . && git commit -m x', { cwd: app }));
+  write(app, { '.env': 'PORT=3000\n' });
+  assert.match(assertDeny(commit('git add . && git commit -m x', { cwd: app })), /\.env is a secret file/);
+});
+
 test('git add before the commit: ignored and clean untracked files pass', () => {
   const root = makeWorkspace();
   const app = join(root, 'app');
