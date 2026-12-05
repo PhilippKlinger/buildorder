@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { normalizePath } from '../../plugins/buildorder/lib/paths.mjs';
-import { git, gitResult } from '../../plugins/buildorder/lib/git.mjs';
+import { findGit, git, gitResult } from '../../plugins/buildorder/lib/git.mjs';
 
 // A temp dir must not be found inside an enclosing repository.
 const isolated = (dir) => ({ env: { GIT_CEILING_DIRECTORIES: dirname(dir) } });
@@ -175,4 +176,81 @@ test('a missing object is not fetched from a repo-local promisor remote', {
   } finally {
     rmSync(base, { recursive: true, force: true });
   }
+});
+
+// --- Finding git: only fully qualified PATH folders, never the cwd (the inspected folder). ---
+
+const has = (...files) => (file) => files.includes(file);
+const raw = String.raw; // Windows paths with single backslashes
+
+test('findGit takes the first PATH folder that holds git', () => {
+  const exists = has('/usr/bin/git', '/bin/git');
+  assert.equal(findGit({ path: '/opt/tools:/usr/bin:/bin', platform: 'linux', exists }), '/usr/bin/git');
+  assert.equal(findGit({ path: '/opt/tools', platform: 'linux', exists }), null);
+  assert.equal(findGit({ platform: 'linux', exists }), null);
+});
+
+test('findGit never looks at empty or relative PATH entries, which lead to the cwd', () => {
+  const seen = [];
+  const everywhere = (file) => seen.push(file) > 0; // a git "exists" wherever findGit looks
+  assert.equal(findGit({ path: ':.:bin:./tools:../x:/usr/bin', platform: 'linux', exists: everywhere }), '/usr/bin/git');
+  assert.deepEqual(seen, ['/usr/bin/git']);
+
+  seen.length = 0;
+  // `C:tools` hangs on the cwd of drive C, `\tools` on the current drive.
+  const path = raw`;.;bin;.\tools;C:tools;\tools;C:\Program Files\Git\cmd`;
+  const found = findGit({ path, pathExt: '.EXE', platform: 'win32', exists: everywhere });
+  assert.equal(found, raw`C:\Program Files\Git\cmd\git.exe`);
+  assert.deepEqual(seen, [found]);
+});
+
+test('findGit on Windows follows PATHEXT, limited to what starts without a shell', () => {
+  const all = () => true;
+  const win = (path, pathExt, exists = all) => findGit({ path, pathExt, platform: 'win32', exists });
+  assert.equal(win(raw`C:\bin`, '.COM;.EXE;.BAT;.CMD'), raw`C:\bin\git.com`);
+  assert.equal(win(raw`C:\bin`, '.CMD;.EXE;.COM'), raw`C:\bin\git.exe`);
+  // A git.cmd cannot be started directly, so the search goes on to the next folder.
+  const exists = has(raw`C:\shims\git.cmd`, raw`D:\Git\cmd\git.exe`);
+  assert.equal(win(raw`C:\shims;D:\Git\cmd`, '.CMD;.EXE', exists), raw`D:\Git\cmd\git.exe`);
+  // Without a usable PATHEXT: .com, then .exe.
+  assert.equal(win(raw`C:\bin`, undefined, has(raw`C:\bin\git.exe`)), raw`C:\bin\git.exe`);
+  assert.equal(win(raw`C:\bin`, '.BAT;.CMD'), raw`C:\bin\git.com`);
+  // Quoted entries, forward slashes and UNC folders are fully qualified too.
+  assert.equal(win(raw`"C:\my tools";C:\bin`, '.EXE', has(raw`C:\my tools\git.exe`)), raw`C:\my tools\git.exe`);
+  assert.equal(win('C:/bin', '.EXE'), raw`C:\bin\git.exe`);
+  assert.equal(win(raw`\\server\share\bin`, '.EXE'), raw`\\server\share\bin\git.exe`);
+});
+
+const gitModule = new URL('../../plugins/buildorder/lib/git.mjs', import.meta.url).href;
+
+/** `gitResult(cwd, ['--version'])` in a fresh Node process whose PATH is `path`. */
+function versionWithPath(path, cwd) {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toUpperCase() !== 'PATH'));
+  const code = `import { gitResult } from ${JSON.stringify(gitModule)};
+    console.log(JSON.stringify(gitResult(process.argv[1], ['--version'])));`;
+  const out = execFileSync(process.execPath, ['--input-type=module', '-e', code, cwd], {
+    env: { ...env, PATH: path }, encoding: 'utf8',
+  });
+  return JSON.parse(out);
+}
+
+const NO_GIT = { ok: false, stdout: '', stderr: '' };
+
+test('without git on PATH every call is a plain failure', () => {
+  const dir = tmp();
+  try {
+    assert.deepEqual(versionWithPath(dir, dir), NO_GIT);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a relative PATH entry is not searched from the folder git runs in', () => {
+  const { PATH, PATHEXT } = process.env;
+  const real = findGit({ path: PATH, pathExt: PATHEXT, platform: process.platform, exists: existsSync });
+  assert.ok(real, 'git is on PATH');
+  const folder = dirname(real);
+  assert.equal(versionWithPath(folder, dirname(folder)).ok, true);
+  // The same folder, named relative to the cwd of the call.
+  assert.deepEqual(versionWithPath(basename(folder), dirname(folder)), NO_GIT);
 });
