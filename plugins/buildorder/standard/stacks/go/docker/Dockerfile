@@ -1,6 +1,6 @@
 # Go image: a static binary built in a Go stage, then a distroless runtime that runs it as a non-root user.
 # Both base images are pinned by tag and digest; Dependabot keeps both current.
-FROM golang:1.27.4-trixie@sha256:b54b2639de8c1bfe538ec5ffc45f29b1932235ac5f6d63c059853646677112d9 AS build
+FROM golang:1.27.5-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50 AS build
 WORKDIR /src
 # go.sum exists only when the module has dependencies, hence the glob.
 COPY go.mod go.sum* ./
