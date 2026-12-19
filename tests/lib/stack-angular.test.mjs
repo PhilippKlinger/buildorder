@@ -109,27 +109,29 @@ test('angular starter: every dependency is pinned exactly and the lockfile exist
   assert.ok(direct.vitest && direct.jsdom && direct['@vitest/coverage-v8']);
 });
 
-test('the angular starter overrides cross-spawn and minimatch with the patched versions (GHSA-ghv9-86vm-4v8m, GHSA-cf2h-pxjq-68xw, GHSA-c859-jr93-m5j4, GHSA-g3hv-75wg-m249)', () => {
+test('the angular starter overrides cross-spawn, minimatch, semver and vite with the patched versions (GHSA-p4f5-76q4-ffq7, GHSA-rfgr-cjwv-66j6, GHSA-ghv9-86vm-4v8m, GHSA-w3gc-668g-rf8f, GHSA-3924-r96c-gp9w, GHSA-cf2h-pxjq-68xw, GHSA-c859-jr93-m5j4, GHSA-g3hv-75wg-m249)', () => {
   const pkg = JSON.parse(starterFile('package.json'));
-  assert.deepEqual(pkg.overrides, { 'cross-spawn': '7.1.0', minimatch: '11.0.8' });
+  assert.deepEqual(pkg.overrides, { 'cross-spawn': '7.1.2', minimatch: '11.0.10', semver: '7.8.6', vite: '8.3.8' });
   const lock = JSON.parse(starterFile('package-lock.json'));
-  assert.equal(lock.packages['node_modules/minimatch'].version, '11.0.8');
-  assert.equal(lock.packages['node_modules/cross-spawn'].version, '7.1.0');
+  assert.equal(lock.packages['node_modules/minimatch'].version, '11.0.10');
+  assert.equal(lock.packages['node_modules/cross-spawn'].version, '7.1.2');
+  assert.equal(lock.packages['node_modules/semver'].version, '7.8.6');
+  assert.equal(lock.packages['node_modules/vite'].version, '8.3.8');
   const ver = (v) => v.split('.').map(Number);
-  // No copy in a vulnerable range stays anywhere in the lock: minimatch below 11.0.8, cross-spawn 7.0.x and below 6.0.7.
+  // No copy in a vulnerable range stays anywhere in the lock: minimatch below 11.0.10, cross-spawn 7.0.x, 7.1.0 and below 6.0.8.
   for (const [path, entry] of Object.entries(lock.packages)) {
     if (path.endsWith('node_modules/minimatch')) {
       const [major, minor, patch] = ver(entry.version);
-      const vulnerable = major < 11 || (major === 11 && (minor === 0 && patch < 8));
+      const vulnerable = major < 11 || (major === 11 && (minor === 0 && patch < 10));
       assert.ok(!vulnerable, `${path}: ${entry.version}`);
     }
     if (path.endsWith('node_modules/cross-spawn')) {
       const [major, minor, patch] = ver(entry.version);
-      const vulnerable = (major === 7 && minor === 0) || major < 6 || (major === 6 && minor === 0 && patch < 7);
+      const vulnerable = (major === 7 && (minor === 0 || (minor === 1 && patch < 1))) || major < 6 || (major === 6 && minor === 0 && patch < 8);
       assert.ok(!vulnerable, `${path}: ${entry.version}`);
     }
   }
-  // Cooldown: nonrecursive-glob-match 1.1.0 (2026-11-05) is older than 14 days. cross-spawn 7.1.0 (2026-11-28) is the one security-release exception.
+  // Cooldown: nonrecursive-glob-match 1.1.0 (2026-11-05) is older than 14 days.
   const glob = Object.entries(lock.packages).filter(([path]) => path.endsWith('node_modules/@isaacs/nonrecursive-glob-match'));
   assert.deepEqual(glob.map(([, entry]) => entry.version), ['1.1.0']);
 });
