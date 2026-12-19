@@ -33,14 +33,15 @@ shortened: name file, line and kind only.
 
 ## 2. Vulnerabilities
 
+- If the workspace status above says `changes not read` for the repo, its own git config may start programs: run no
+  `git status` or `git diff` there and do not invoke the built-in `security-review`, which runs them too. Name that as the
+  first finding, ask the user to look at the config and review only files you can read directly.
 - **In-repo:** invoke the built-in `security-review` skill with the Skill tool. It takes no target and reads
   `git diff origin/HEAD...`; if `git -C "<repo folder>" log -1 origin/HEAD` fails, tell the user to run
   `git remote set-head origin --auto` and review as in root mode. Count it as *ran* only when the Skill tool result
   holds its findings or says it found none; then take them over without rewording. If it cannot run, or only
   reports that it started or runs in the background, it is *pending* (its findings arrive separately in the main
   conversation): review the diff yourself as in root mode.
-- If `buildorder.mjs status` says `changes not read` for the repo, its own git config may start programs: run no
-  `git status` or `git diff` there, name that as the first finding and ask the user to look at the config.
 - **Root:** apply the same method yourself. Committed: `git -C "<repo folder>" diff origin/HEAD...` (without
   `origin/HEAD`: `main...`); uncommitted: `git -C "<repo folder>" diff HEAD`; new files: the `??` entries of
   `git -C "<repo folder>" status --porcelain`, read in full. Look for injection, missing auth or access checks,
