@@ -33,6 +33,9 @@ shortened: name file, line and kind only.
 
 ## 2. Vulnerabilities
 
+- If the workspace status above says `changes not read` for the repo, its own git config may start programs: run no
+  `git status` or `git diff` there and do not invoke the built-in `security-review`, which runs them too. Name that as the
+  first finding, ask the user to look at the config and review only files you can read directly.
 - **In-repo:** invoke the built-in `security-review` skill with the Skill tool. It takes no target and reads
   `git diff origin/HEAD...`; if `git -C "<repo folder>" log -1 origin/HEAD` fails, tell the user to run
   `git remote set-head origin --auto` and review as in root mode. Count it as *ran* only when the Skill tool result

@@ -198,12 +198,25 @@ shell command writes, and files with the same name deeper in a repo, such as tem
 unstaged changes of tracked files, and the untracked files when a `git add` runs before the commit in the same
 command. It flags secret files by name (`.env`, private keys, `*.pem` and similar) and a fixed list of patterns
 (private keys, AWS, GitHub, Slack and Google keys, `sk-` API keys, Django `SECRET_KEY`, quoted passwords and
-tokens), and shows the findings masked. It fails closed: when git output cannot be read, or the command does not
-show which repo the commit goes to, the commit is denied with a hint for a form it can read.
+tokens), and shows the findings masked. It fails closed: when git output cannot be read, the command does not
+show which repo the commit goes to, or something other than a leading `cd`, `git add` or another commit runs
+before the commit or inside its message (it may create files the scan cannot see yet), the commit is denied with a
+hint for a form it can read.
+
+**Git in repos you did not write.** A copied project can bring its own git config, and git starts the programs it
+names. Buildorder switches off `core.fsmonitor`, signature checks and index rewrites for its own calls and fetches no
+missing objects of a partial clone (needs git 2.45 or newer). It reads no changes in a repo
+whose own config sets a filter command (`filter.*`, `lfs.extension.*`) that your global git config does not hold with
+the same value: `status` and `detect` say so, `nest` refuses and the secret guard denies the commit. If you trust the
+filter, add the same entries to your global git config; for Git LFS, `git lfs install` does that. Changes inside
+submodules are not reported. Hooks, filters and commit signing of a repo still run when
+`standard --apply` commits in it.
 
 Known limits:
 
 - The `if: Bash(git *)` filter does not see `/usr/bin/git`, `git.exe` or `sh -c`.
+- The text after `commit` must have a known form: words, quoted strings, a heredoc or a PowerShell here-string, then
+  at most `| tail`, `| head` or similar. Anything else is denied; `git commit -F <file>` always works.
 - Shell aliases, git aliases and disguised commands are not recognised.
 - Only `commit` is scanned, not `merge`, `cherry-pick` or `am`, nor tools that commit without the word `git`.
 - A secret assigned without quotes (`DB_PASSWORD=value`) is not found, and a value that contains a placeholder

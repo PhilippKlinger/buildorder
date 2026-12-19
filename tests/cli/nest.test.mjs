@@ -5,7 +5,7 @@ import { cpSync, existsSync, readdirSync, readFileSync, realpathSync, renameSync
 import { basename, dirname, join } from 'node:path';
 import { nest } from '../../plugins/buildorder/lib/nest.mjs';
 import { repoRoot } from '../helpers/repo.mjs';
-import { cleanup, cli, codeRepo, fakeHome, gitIn, tempDir, tmp, write } from '../helpers/cli.mjs';
+import { cleanup, cli, codeRepo, fakeHome, gitIn, ownFilter, tempDir, tmp, write } from '../helpers/cli.mjs';
 
 after(cleanup);
 
@@ -441,4 +441,15 @@ test('warns about an entry that appeared outside the repo during the move', () =
   assert.match(out.warnings[0], /stray\.log/);
   assert.ok(out.warnings[0].includes(join(dir, 'app')), out.warnings[0]);
   assert.deepEqual(sorted(dir), ['app', 'stray.log']);
+});
+
+test('refuses a repo whose own config sets a filter command and moves nothing', () => {
+  const dir = codeRepo('filter');
+  const marker = ownFilter(dir, 'src/main.ts');
+  const entries = sorted(dir);
+  const out = runNest(dir);
+  assert.equal(out.ok, false);
+  assert.match(out.reason, /nothing moved: the repo's own git config starts programs/);
+  assert.deepEqual(sorted(dir), entries);
+  assert.equal(existsSync(marker), false, 'the filter command ran');
 });

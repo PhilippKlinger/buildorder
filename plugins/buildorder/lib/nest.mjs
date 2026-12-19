@@ -8,7 +8,7 @@ import {
 } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { detect, validName } from './detect.mjs';
-import { gitResult } from './git.mjs';
+import { gitResult, worktreeResult } from './git.mjs';
 
 const IS_WINDOWS = process.platform === 'win32';
 // Default file systems on Windows and macOS ignore case, so `SRC` would land on `src` there.
@@ -68,7 +68,7 @@ const firstLine = (text) => (text || 'git failed').split('\n')[0];
  */
 function repoState(cwd, safeDirectory) {
   const opts = safeDirectory ? { safeDirectory } : {};
-  const status = gitResult(cwd, ['--no-optional-locks', 'status', '--porcelain', '--ignored', '-z'], opts);
+  const status = worktreeResult(cwd, ['--no-optional-locks', 'status', '--porcelain', '--ignored', '-z'], opts);
   if (!status.ok) return { error: firstLine(status.stderr) };
   // On a branch without commits, `--verify -q` exits 1 without a message: HEAD is then null.
   const head = gitResult(cwd, ['rev-parse', '--verify', '-q', 'HEAD'], opts);

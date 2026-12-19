@@ -31,6 +31,9 @@ git commands, and never pass `--fix` or `--comment` to `/code-review`.
 
 ## 2. Correctness
 
+- If the workspace status above says `changes not read` for the repo, its own git config may start programs: run no
+  `git status` or `git diff` there and do not invoke the built-in `code-review`, which runs them too. Name that as the
+  first finding, ask the user to look at the config and review only files you can read directly.
 - **In-repo:** invoke the built-in `code-review` skill with the Skill tool and pass the target (empty: the
   branch's commits plus uncommitted changes). Count it as *ran* only when the Skill tool result holds its findings
   or says it found none; then take them over without rewording. If it cannot run, or only reports that it started or

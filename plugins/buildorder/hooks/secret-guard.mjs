@@ -7,7 +7,7 @@
 // Fail closed: when git or a file cannot be read, the commit is denied.
 import { lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { gitResult } from '../lib/git.mjs';
+import { gitResult, startsPrograms, UNTRUSTED } from '../lib/git.mjs';
 import { isSecretFile, scanLine } from '../lib/secrets.mjs';
 
 const MAX_FINDINGS = 10;
@@ -17,13 +17,27 @@ const BASE = [
 ];
 // --text: UTF-16, NUL bytes and -diff/binary attributes must not hide content.
 // --diff-filter=d: everything except deletions (type changes included).
-const DIFF = ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--no-relative', '-U0', '--diff-filter=d'];
+// --ignore-submodules=dirty: git would run status inside a submodule, under the submodule's own config.
+const DIFF = ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--no-relative', '--diff-filter=d',
+  '--ignore-submodules=dirty'];
 
 // The same budget as the git output of the diff passes (maxBuffer in lib/git.mjs).
 const MAX_UNTRACKED_BYTES = 32 * 1024 * 1024;
 const UNTRACKED_NOTE = ' (untracked, git add may pick it up)';
 
-const unreadable = () => ({ deny: 'buildorder: the staged changes could not be read, so this commit was blocked. Try again.' });
+// lib/git.mjs lets git fetch nothing, so in a partial clone an old file version may be missing.
+const unreadable = ({ stderr }) => ({
+  deny: 'buildorder: the staged changes could not be read, so this commit was blocked. ' +
+    (/lazy fetching|promisor/i.test(stderr)
+      ? 'This is a partial clone and old file versions are missing: run git diff --cached and git diff once to fetch them, then commit.'
+      : 'Try again.'),
+});
+// The hook runs before the permission prompt, so it must not start the program. Trusting it is the user's call.
+const untrustedConfig = () => ({
+  deny: `buildorder: ${UNTRUSTED}, so the changes were not checked for secrets and this commit was blocked. ` +
+    'Ask the user to look at the filter.* and lfs.extension.* entries of the repo config; only the user decides whether ' +
+    'to add the same entries to the global git config, which allows the check.',
+});
 const untrackedUnreadable = () => ({
   deny: 'buildorder: the untracked files that git add may pick up could not be read, so this commit was blocked. Try again.',
 });
@@ -58,6 +72,19 @@ function addedLines(diff) {
     }
   }
   return out;
+}
+
+// The unstaged names come from status: diff would also list files with a new time but the same content,
+// because lib/git.mjs keeps it from refreshing the index.
+const UNSTAGED = [...BASE, 'status', '--porcelain=v2', '-z', '--untracked-files=no', '--no-renames', '--ignore-submodules=dirty'];
+
+/** The tracked files whose working-tree content differs from the index, without deletions. */
+function unstagedNames(stdout) {
+  return names(stdout).flatMap((entry) => {
+    // `1 XY sub mH mI mW hH hI path`, unmerged `u XY sub m1 m2 m3 mW h1 h2 h3 path`
+    const m = /^(?:1 .([^.D]) (?:\S+ ){6}|u (?:\S+ ){9})([^]+)$/.exec(entry);
+    return m ? [m[2]] : [];
+  });
 }
 
 /** The names from a `-z` listing. */
@@ -110,6 +137,8 @@ export default function secretGuard(input, { startPath, startUnclear, startHint,
   // (a command it cannot read is unclear and denied above), and a regex here would miss folders
   // with & ; or | in their name.
 
+  if (startsPrograms(startPath)) return untrustedConfig();
+
   // A commit may take working-tree content (-a, pathspecs, --only, --include), so the unstaged
   // changes of tracked files are checked on every commit, besides the index.
   const passes = [['--cached'], []];
@@ -117,16 +146,16 @@ export default function secretGuard(input, { startPath, startUnclear, startHint,
   const seenFiles = new Set();
 
   for (const scope of passes) {
-    const nameRes = gitResult(startPath, [...BASE, ...DIFF, ...scope, '--name-only', '-z']);
-    if (!nameRes.ok) return unreadable();
-    for (const name of names(nameRes.stdout)) {
+    const nameRes = gitResult(startPath, scope.length ? [...BASE, ...DIFF, ...scope, '--name-only', '-z'] : UNSTAGED, { trim: false });
+    if (!nameRes.ok) return unreadable(nameRes);
+    for (const name of scope.length ? names(nameRes.stdout) : unstagedNames(nameRes.stdout)) {
       if (isSecretFile(name) && !seenFiles.has(name)) {
         seenFiles.add(name);
         findings.push(`${name} is a secret file (never commit it)`);
       }
     }
-    const diffRes = gitResult(startPath, [...BASE, ...DIFF, '--text', ...scope]);
-    if (!diffRes.ok) return unreadable();
+    const diffRes = gitResult(startPath, [...BASE, ...DIFF, '-U0', '--text', ...scope]);
+    if (!diffRes.ok) return unreadable(diffRes);
     for (const { file, line, text } of addedLines(diffRes.stdout)) {
       const hit = scanLine(text.replaceAll('\0', '')); // UTF-16 text has NUL bytes between characters
       if (hit) findings.push(`${file}:${line} ${hit.label} ${hit.masked}`);

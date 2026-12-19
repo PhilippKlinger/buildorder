@@ -5,7 +5,7 @@ import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 
 import { fileURLToPath } from 'node:url';
 import { detectDeploy } from './deploy.mjs';
 import { SKIP_DIRS, readJson, walk } from './fsx.mjs';
-import { git, gitResult } from './git.mjs';
+import { git, worktreeResult } from './git.mjs';
 import { COMPOSE, detectStacks, isDockerfile } from './stack.mjs';
 import { isWorkspace } from './workspace.mjs';
 
@@ -85,13 +85,14 @@ function findRepos(root) {
 
 /**
  * `git status` as counts and lists. Porcelain v2 with `-z` has no leading spaces or quoted paths,
- * so trimming the output cannot shift a column.
+ * so trimming the output cannot shift a column. `ok` is false when the counts are unknown; `untrusted` is true when nothing was read because the
+ * repo's own config would start programs (see worktreeResult).
  */
 function gitStatus(cwd, { ignored = false } = {}) {
   // Without optional locks, status does not refresh and rewrite the index: detect stays read-only.
   const args = ['--no-optional-locks', 'status', '--porcelain=v2', '-z', ...(ignored ? ['--ignored'] : [])];
-  const r = gitResult(cwd, args);
-  const out = { changed: 0, untracked: [], ignored: [] };
+  const r = worktreeResult(cwd, args);
+  const out = { ok: r.ok, changed: 0, untracked: [], ignored: [], untrusted: r.untrusted === true };
   if (!r.ok) return out;
   const tokens = r.stdout.split('\0').filter(Boolean);
   for (let i = 0; i < tokens.length; i++) {
@@ -164,7 +165,8 @@ function repoInfo(dir, path, { stacks: { supported, unsupported }, isCodeRepo })
     remote: remoteOf(dir),
     branch: git(dir, ['branch', '--show-current']),
     // Changed tracked files plus untracked ones: anything not yet committed.
-    dirty: status.changed + status.untracked.length,
+    dirty: !status.ok ? null : status.changed + status.untracked.length,
+    ...(status.untrusted && { untrustedConfig: true }),
     ahead: aheadOf(dir),
     workflows: workflowsOf(dir),
     hasTests: hasTestsIn(dir),
@@ -270,7 +272,8 @@ function proposal(root, entries) {
     dir: join(dirname(root), `${basename(root)}-workspace`),
     repoPath,
     remote,
-    dirty: status.changed,
+    dirty: !status.ok ? null : status.changed,
+    ...(status.untrusted && { untrustedConfig: true }),
     ahead: aheadOf(root),
     // Neither untracked nor ignored files travel with a clone (e.g. .env, a local database).
     untracked: status.untracked.slice(0, MAX_LISTED),

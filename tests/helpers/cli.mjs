@@ -1,6 +1,6 @@
 // Runs the buildorder CLI as a child process, the way the skills call it.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { repoRoot } from './repo.mjs';
@@ -119,4 +119,18 @@ export function cli(...args) {
     json = JSON.parse(stdout);
   } catch { /* not JSON */ }
   return { status, stdout, stderr, json };
+}
+
+/**
+ * Gives the repo `dir` its own filter driver, whose command leaves the returned marker file behind, and
+ * makes the tracked file `name` look changed, so that a plain `git status` or `git diff` would run it.
+ */
+export function ownFilter(dir, name) {
+  const marker = join(tempDir('filter'), 'ran');
+  const slashes = (p) => p.replaceAll('\\', '/');
+  gitIn(dir, 'config', 'filter.x.clean', `"${slashes(process.execPath)}" -e "require('fs').writeFileSync(process.argv[1], 'ran')" "${slashes(marker)}"`);
+  writeFileSync(join(dir, '.git', 'info', 'attributes'), '* filter=x\n');
+  const file = join(dir, name);
+  writeFileSync(file, readFileSync(file, 'utf8').replace(/./, (c) => (c === '#' ? '%' : '#')));
+  return marker;
 }

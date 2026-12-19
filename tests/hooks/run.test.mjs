@@ -230,7 +230,6 @@ test('secret starts at the folder the git command runs in', () => {
   clear('git commit -m "fix the git commit hook"', app, app);
   clear('git commit -m "feat(hooks): add x"', app, app);
   clear('git commit -m "cd docs; git -C elsewhere commit"', app, app);
-  clear('git log --grep commit && git -C app commit -m x', root, app);
   clear('FOO=1 git -C src commit -m x', app, join(app, 'src'));
   // `commit` inside a -C folder is a folder name, not the subcommand.
   write(app, { 'commit-tools/.keep': '', 'my commit dir/.keep': '', 'tools/pre-commit/.keep': '' });
@@ -315,7 +314,7 @@ test('secret reads the rest of a parsed commit as message text', () => {
   clear('cd app && git commit -m "fix #12"', root, app);
   clear("git commit -m 'cost: $5'", app, app);
   clear(`git commit -m "it's"`, app, app);
-  clear('git commit -m "open quote', app, app);
+  unclear('git commit -m "open quote', app); // no shell runs this
   // Escapes after the commit word cannot move the target.
   clear(`git commit -m it${BS}'s`, app, app);
   clear(`git commit -m "a${BS}"b"`, app, app);
@@ -409,6 +408,48 @@ test('secret sees git inside git subcommands and allows git add first', () => {
   unclear('command cd ../o && git commit -m x', root);
   unclear('builtin cd ../o && git commit -m x', root);
   unclear('command cd ../o && git commit -m "it\'s"', root);
+});
+
+test('secret is unsure when anything but a leading cd or git add runs before the commit', () => {
+  const root = makeWorkspace();
+  const app = join(root, 'app');
+  const { clear, unclear, none } = secretProbe(app);
+  const msg = `"$(cat <<'EOF'\nfeat: x\nEOF\n)"`;
+
+  // The hook runs before the command: a file that an earlier command creates or restores is not
+  // there yet, so neither the name check nor the content scan of the guard would see it.
+  unclear('cp .env.example .env && git add -A && git commit -m x', app);
+  unclear('node gen.mjs && git add . && git commit -m x', app);
+  unclear('git stash pop && git commit -am x', app);
+  unclear('git mv .env.example .env && git commit -am x', app);
+  // Any other command or git subcommand counts, whatever it does and wherever it stands before the commit.
+  unclear('git log --grep commit && git -C app commit -m x', root);
+  unclear('git status && git commit -m x', app);
+  unclear('git checkout -b fix/x && git add -A && git commit -m x', app);
+  unclear('npm test && git commit -m x', app);
+  unclear('cd app && npm test && git commit -m x', root);
+  unclear('git add -A && npm run build && git commit -m x', app);
+  unclear('git add -A; echo done\ngit commit -m x', app);
+  unclear('git --no-pager && git commit -m x', app);
+  unclear(`node gen.mjs && git add . && git commit -m ${msg}`, app);
+  // A second commit is checked the same way: here cp runs before it.
+  unclear('git commit -m x && cp .env.example .env && git add -A && git commit -m y', app);
+
+  // Still clear: the commit alone, after the leading cd and add calls, and before other commands.
+  clear('git commit -m x', app, app);
+  clear('git commit -am x', app, app);
+  clear('git add -A && git commit -m x', app, app);
+  clear('git add a.mjs b.mjs && git commit -m x', app, app);
+  clear('cd app && git add . && git commit -m x', root, app);
+  clear(`git add -A && git commit -m ${msg}`, app, app);
+  clear('git commit -m x && git push', app, app);
+  clear('git add -A && git commit -m x && git status', app, app);
+  clear('git add -A && git commit -m x; npm test', app, app);
+  // An earlier commit creates no files, so two commits with their add calls stay one clear command.
+  clear('git add a.mjs && git commit -m a && git add b.mjs && git commit -m b', app, app);
+  // Without a commit there is nothing to check.
+  none('cp .env.example .env && git add -A');
+  none('git stash pop && git status');
 });
 
 test('secret reads Git Bash drive paths on Windows', { skip: process.platform !== 'win32' }, () => {

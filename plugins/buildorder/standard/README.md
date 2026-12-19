@@ -14,6 +14,11 @@ error before anything is written. A chosen option is listed in `repos[].standard
 `standard --apply` writes it for a new project, `scaffold --repo … --with …` for an existing one, where
 `standard --apply` never runs. A module is active when it is listed there.
 
+`standard --apply` also records the deploy target it used as `repos[].standards.deploy`. A later `plan` or `standard`
+without `--deploy` takes the recorded target and falls back to the detected one only without a record: the
+`Dockerfile` the standard writes is evidence for `container`, whatever target was chosen. `--deploy` overrides the
+record for that run, and with `--apply` replaces it.
+
 `provider` is `core` (stack-independent, templates in `templates/repo/`), `stack` (the stack module) or a
 cross-cutting module such as `docker-cicd` or an option module such as `versioning`. `where` says where the item
 lives: `repo` items are written and checked by `buildorder.mjs standard`; `github` (rulesets), `plugin` (hooks;

@@ -3,7 +3,7 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
-import { cleanup, cli, gitIn, tempDir } from '../helpers/cli.mjs';
+import { cleanup, cli, gitIn, ownFilter, tempDir } from '../helpers/cli.mjs';
 import { multiRepoWorkspace } from '../helpers/workspace.mjs';
 
 after(cleanup);
@@ -249,4 +249,12 @@ test('github-plan keeps the original skip reason beside duplicate name', () => {
   // A repo that cannot push for its own reason keeps that reason too.
   const dirty = ws({ sameName: true, visibility: { 'a/app': 'private', 'b/app': 'private' }, dirty: ['a/app'] });
   assert.deepEqual(step(repoOf(plan(dirty.root, '--owner', 'o'), 'a/app'), 'push'), { kind: 'push', skipped: 'no origin; dirty' });
+});
+
+test('github-plan skips push for a repo whose own config sets a filter command', () => {
+  const { root } = ws();
+  const marker = ownFilter(join(root, 'shop', 'web'), 'src/main.ts');
+  const out = plan(root, '--owner', 'o');
+  assert.deepEqual(step(repoOf(out, 'shop/web'), 'push'), { kind: 'push', skipped: 'untrusted git config' });
+  assert.equal(existsSync(marker), false, 'the filter command ran');
 });

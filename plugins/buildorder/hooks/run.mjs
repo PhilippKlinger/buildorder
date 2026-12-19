@@ -52,13 +52,17 @@ function fileStart(input) {
  * own), which is unsure. `ci`, any other option, a second folder change, a folder-change word
  * anywhere in another command (command cd, builtin cd), git anywhere else in a command (xargs git,
  * bash -c "git ..."), an add call with assignments, global options or another separator, GIT_*
- * assignments or commits into different folders are unsure.
+ * assignments or commits into different folders are unsure. So is a commit after any command but
+ * the leading cd, an add call or an earlier commit: the hook runs before the command, so a file
+ * that such a command creates or restores (cp .env.example .env, node gen.mjs, git stash pop,
+ * git mv) is not there yet for the guard to check.
  * Route (b), the rest of a commit is message text: when route (a) fails or is unsure, the raw text
  * up to and including the first plain `commit` word must fit the grammar as
  * `[cd <dir> sep] {add call sep} {assign} git {neutral flag | -C <dir>} commit`. The raw text
  * after that word (heredoc, $(...), quotes, escapes, newlines) is free text when it has no `git`,
  * no `commit` or `ci`, no folder-change word (cd, pushd, popd, chdir, sl, Set-Location,
- * Push-Location, Pop-Location) and no GIT_* name, so nothing in it can move the target.
+ * Push-Location, Pop-Location) and no GIT_* name, so nothing in it can move the target. It must
+ * also consist of the known forms below, up to the separator that ends the commit.
  * Otherwise the raw text decides, before any tokenizing, so no escape, continuation or comment
  * can hide a commit: git as a word and commit, ci or alias. anywhere means unclear, otherwise
  * there is no commit. In any command that mentions git and a commit, a repo-moving GIT_* name
@@ -91,6 +95,11 @@ const UNCLEAR_HINT =
   'buildorder: cannot tell which repo this git commit goes to, so it was blocked. ' +
   'Run the commit as its own command: git -C <path> commit -m <message>. ' +
   'If the message mentions git, commit, ci or cd, write it to a file and run git -C <path> commit -F <file>.';
+// For a commit whose target is clear, but a command before it or inside its message may write files.
+const BEFORE_HINT =
+  'buildorder: a command before this commit, beside it or inside its message may create files that were not checked ' +
+  'for secrets, so it was blocked. Run that command on its own first, then git -C <path> commit -m <message>. ' +
+  'If the message only looks like a command, write it to a file and run git -C <path> commit -F <file>.';
 // Global git options that do not change which repo git works in.
 const NEUTRAL = new Set([
   '-p', '--paginate', '-P', '--no-pager', '--no-optional-locks', '--no-replace-objects',
@@ -102,7 +111,7 @@ const NEUTRAL = new Set([
  * or null when the text leaves the grammar. With `untilCommit` the list stops at the first plain
  * `commit` word, and is null when there is none.
  */
-function lex(command, untilCommit = false) {
+function lex(command, powershell, untilCommit = false) {
   const list = [];
   let i = 0;
   while (i < command.length) {
@@ -116,6 +125,8 @@ function lex(command, untilCommit = false) {
     }
     const word = m[2] ?? m[3] ?? m[4];
     if (word === undefined) continue; // blanks
+    // PowerShell ends a quoted word at a typographic quote too.
+    if (powershell && (/[\u2018-\u201b]/.test(m[3] ?? '') || /[\u201c-\u201e]/.test(m[4] ?? ''))) return null;
     if (i < command.length && !/[ \t;&|\r\n]/.test(command[i])) return null; // glued words
     list.push({ word, end: i });
     if (untilCommit && m[2] === 'commit') return list;
@@ -157,6 +168,7 @@ function grammarTargets(commands, cwd) {
   const targets = new Set();
   let base = cwd;
   let moved = false;
+  let other = false;
   let added = false;
   let forced = false;
   let addBefore = false;
@@ -183,6 +195,7 @@ function grammarTargets(commands, cwd) {
       // git inside another command (xargs git, bash -c "git ...", if/then) cannot be read, nor can a
       // folder change behind another word (command cd, builtin cd).
       if (words.some((w) => GIT_WORD.test(w) || DIR_CMDS.has(w.toLowerCase()))) return unsure;
+      other = true;
       continue;
     }
     const dirs = [];
@@ -196,9 +209,15 @@ function grammarTargets(commands, cwd) {
       } else if (!NEUTRAL.has(words[j])) break;
     }
     const sub = words[j];
-    if (sub === undefined) continue;
+    if (sub === undefined) {
+      other = true;
+      continue;
+    }
     if (sub.startsWith('-') || sub === 'ci') return unsure;
     if (sub === 'commit') {
+      // A command before the commit that is not the leading cd, an add call or a commit may create
+      // or restore files that are not there yet when the guard looks.
+      if (other) return { unsure: true, before: true };
       targets.add(dirs.reduce((dir, next) => resolve(dir, next), base));
       addBefore ||= added;
       forceAddBefore ||= forced;
@@ -212,23 +231,78 @@ function grammarTargets(commands, cwd) {
       if (oddAdd) return unsure;
       added = true;
       forced ||= rest.some((w) => FORCE_FLAG.test(w));
-    }
+    } else other = true;
   }
   return targets.size > 1 ? unsure : { targets, addBefore, forceAddBefore };
 }
 
-/** Route (b): `{ path, addBefore, forceAddBefore }` of a commit whose rest is message text, or null (see the grammar above). */
-function freeTextTarget(command, cwd) {
-  const tokens = lex(command, true);
+// The text after the commit word, part by part. Only these forms are known to run nothing before or
+// beside the commit; anything else is refused, so a form nobody thought of is refused too. Each part must
+// end at a blank, a separator or the end of the command.
+const END = String.raw`(?![^ \t;&|\r\n])`;
+const WORD = String.raw`[\p{L}\p{N}_./:=@%+,*?~^#!-]`;
+const part = (source) => new RegExp(source, 'uy');
+const REDIRECT = part(String.raw`(?:[12*]?|&)>(?:&[12]|>?[ \t]*\/dev\/null|[ \t]*\$null)${END}`);
+const BASH_FORMS = [
+  /[ \t]+(?:\\\n[ \t]*)*/y, // blanks, also with a line continuation
+  REDIRECT,
+  // Words and strings, also glued: 'it'\''s'. In "..." a $ may name a variable, but not start $( ${x:- or $[.
+  part(String.raw`(?:${WORD}|\$\w+(?![\w({\[])|'[^']*'|\\[^\r\n]|\$'(?:[^'\\]|\\[^\r\n])*'|"(?:[^"\\$${'`'}]|\\[^\r\n]|\$\{\w+\}|\$(?![({\[\\]))*")+${END}`),
+  // "$(cat <<'EOF' ... EOF )" and <<'EOF' ... EOF: nothing expands, and the first EOF line is the end.
+  part(String.raw`"\$\(cat <<[ \t]*(['"])(\w+)\1\n(?:(?!\2\n)[^\r\n]*\n)*\2\n[ \t]*\)"${END}`),
+  part(String.raw`<<[ \t]*(['"])(\w+)\1\n(?:(?!\2(?:\n|$))[^\r\n]*\n)*\2(?=\n|$)`),
+  // The same with a bare EOF, as long as the text holds nothing that expands.
+  part(String.raw`"\$\(cat <<[ \t]*(\w+)\n(?:(?!\1\n)[^\r\n$\\${'`'}]*\n)*\1\n[ \t]*\)"${END}`),
+  part(String.raw`<<[ \t]*(\w+)\n(?:(?!\1(?:\n|$))[^\r\n$\\${'`'}]*\n)*\1(?=\n|$)`),
+  part(String.raw`<[ \t]*${WORD}+${END}`), // < msg.txt
+];
+// PowerShell takes typographic quotes for plain ones, and a word that ends in a comma goes on in the next line.
+const NL = String.raw`(?:\r\n|\n|\r)`;
+const POWERSHELL_FORMS = [
+  /[ \t]+(?:`\r?\n[ \t]*)*/y,
+  REDIRECT,
+  part(String.raw`(?:${WORD}|\\|\$(?:env:)?\w+(?![\w({\[]))+(?<!,)${END}`),
+  part(String.raw`'(?:[^'\u2018-\u201b]|'')*'${END}`),
+  part(String.raw`"(?:[^"$${'`'}\u201c-\u201e]|""|${'`'}[^\r\n]|\$(?!\())*"${END}`),
+  part(String.raw`@'[ \t]*${NL}(?:(?!['\u2018-\u201b]@)[^\r\n]*${NL})*'@${END}`),
+  part(String.raw`@"[ \t]*${NL}(?:(?!["\u201c-\u201e]@)(?:[^\r\n$${'`'}]|${'`'}[^\r\n]|\$(?!\())*${NL})*"@${END}`),
+];
+// What may read the output of the commit while it runs.
+const PIPE = /\|[ \t]*(?:tail|head|cat|select-object|out-null|out-string)(?![^ \t;&|\r\n])[^\r\n;&|`$()<>{}\\,]*(?=$|;|\r?\n|&&|\|\|)/iy;
+
+/** Whether the text after the commit word may run a command before or beside the commit. */
+function tailRunsCommand(tail, powershell) {
+  const forms = [...(powershell ? POWERSHELL_FORMS : BASH_FORMS), PIPE];
+  let i = 0;
+  while (i < tail.length) {
+    // After a line break or ; the commit is over, after && or || too, unless a later & moves all of it aside.
+    if ((powershell ? /[;\r\n]/y : /;|\r?\n/y).test(tail.slice(i))) return false;
+    if (tail.startsWith('&&', i) || tail.startsWith('||', i)) return /(?<![&>])&(?![&>])/.test(tail.slice(i));
+    const form = forms.find((re) => {
+      re.lastIndex = i;
+      return re.test(tail);
+    });
+    if (form === undefined) return true;
+    i = form.lastIndex;
+  }
+  return false;
+}
+
+/** Route (b): `{ path, addBefore, forceAddBefore }` of a commit whose rest is message text, `{ before: true }` when a command may run before it, or null (see the grammar above). */
+function freeTextTarget(command, cwd, powershell) {
+  const tokens = lex(command, powershell, true);
   if (tokens === null) return null;
   const commands = simpleCommands(tokens);
   // Only an optional folder change, then add calls, then the git call that ends in this commit word.
   let i = commands.length > 1 && DIR_CMDS.has(commands[0].words[0].toLowerCase()) ? 1 : 0;
-  for (; i < commands.length - 1; i++) if (!isAddCall(commands[i].words)) return null;
+  for (; i < commands.length - 1; i++) {
+    if (!isAddCall(commands[i].words)) return DIR_CMDS.has(commands[i].words[0].toLowerCase()) ? null : { before: true };
+  }
   const result = grammarTargets(commands, cwd);
   if (result.unsure || result.targets.size !== 1) return null;
   const tail = command.slice(tokens.at(-1).end);
   if (TAIL_DENY.some((re) => re.test(tail))) return null;
+  if (tailRunsCommand(tail, powershell)) return { before: true };
   return { path: [...result.targets][0], addBefore: result.addBefore, forceAddBefore: result.forceAddBefore };
 }
 
@@ -245,7 +319,8 @@ function gitStart(input) {
   const unclear = { path: cwd, unclear: true, hint: UNCLEAR_HINT };
   const bearing = GIT_WORD.test(command) && COMMIT_WORD.test(command);
   if (bearing && REDIRECT_ENV.test(command)) return unclear;
-  const tokens = lex(command);
+  const powershell = input.tool_name === 'PowerShell';
+  const tokens = lex(command, powershell);
   const result = tokens === null ? { unsure: true } : grammarTargets(simpleCommands(tokens), cwd);
   if (!result.unsure) {
     if (result.targets.size === 0) return null;
@@ -253,7 +328,8 @@ function gitStart(input) {
     return { path: [...result.targets][0], unclear: false, addBefore, forceAddBefore };
   }
   if (!bearing) return null;
-  const target = freeTextTarget(command, cwd);
+  const target = freeTextTarget(command, cwd, powershell);
+  if (result.before || target?.before) return { ...unclear, hint: BEFORE_HINT };
   return target === null ? unclear : { ...target, unclear: false };
 }
 

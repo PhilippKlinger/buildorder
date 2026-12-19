@@ -83,6 +83,40 @@ test('init ships, runs only when the user invokes it, and injects the folder fin
 const toolRules = (name) => (frontmatter(read(name))['allowed-tools'] ?? '')
   .split(/,\s*(?![^()]*\))/).map((r) => r.trim()).filter(Boolean);
 
+// The pre-approvals of every skill, pinned rule by rule: a new or wider rule fails here until its row changes too.
+// handoff and kickoff run in the main conversation and read the workspace docs, so text planted there or earlier
+// in the session could ask for more writes: they pre-approve no write tool, and every doc write asks the user.
+const cli = (...subcommands) => subcommands.flatMap((s) => [`Bash(node ${CLI} ${s})`, `PowerShell(node ${CLI} ${s})`]);
+const READING = ['Read', 'Grep', 'Glob'];
+const ALLOWED_TOOLS = {
+  assess: [...cli('status*', 'detect *'), ...READING],
+  'ci-fix': [...cli('status*', 'plan *'), ...READING],
+  'deploy-gate': [...cli('status*', 'plan *'), ...READING],
+  deps: [...cli('status*', 'plan *'), ...READING],
+  handoff: [...cli('status*'), 'Read'],
+  init: [...cli('detect *', 'plan *', 'verify *', 'github-plan *'), ...READING, 'AskUserQuestion', 'Skill(buildorder:assess *)'],
+  kickoff: [...cli('status*'), 'Read'],
+  radar: [...cli('radar-state*'), 'Agent(buildorder:radar-reader)', ...READING, 'AskUserQuestion'],
+  review: [...cli('status*', 'plan *'), ...READING],
+  scout: [...cli('status*', 'plan *'), ...READING, 'AskUserQuestion'],
+  secure: [...cli('status*', 'plan *'), ...READING],
+  sync: [...cli('sync .'), 'Read', 'AskUserQuestion'],
+  'web-quality': [...cli('status*', 'plan *'), ...READING],
+};
+// A tool name without a pattern approves every call of that tool: these write files or run any command.
+const BLANKET_WRITE = /^(Edit|Write|NotebookEdit|Bash|PowerShell)$/;
+
+test('every skill has a pinned list of pre-approvals', () => {
+  assert.deepEqual(Object.keys(ALLOWED_TOOLS).sort(), skills());
+});
+
+for (const [name, expected] of Object.entries(ALLOWED_TOOLS)) {
+  test(`${name} pre-approves exactly its pinned tool rules and no blanket write tool`, () => {
+    for (const rule of expected) assert.doesNotMatch(rule, BLANKET_WRITE, `'${rule}' approves every call`);
+    assert.deepEqual(toolRules(name), expected);
+  });
+}
+
 // No git rule: `git init *` would also allow --template (hooks) and --separate-git-dir; scaffold --new-repo inits.
 test('init pre-approves only exact read-only CLI commands: no git, no write command, no blanket tool', () => {
   const rules = toolRules('init');

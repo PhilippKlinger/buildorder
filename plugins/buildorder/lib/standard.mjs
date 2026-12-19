@@ -222,16 +222,21 @@ function defaultDeploy(root) {
   return DEPLOY_TARGETS.includes(target) ? target : 'none';
 }
 
-/** The visibility recorded for the repo `root` in its enclosing workspace.json, or null. */
-function recordedVisibility(root) {
+/** The entry of the repo `root` in its enclosing workspace.json, or null. */
+function recordedEntry(root) {
   const wsRoot = findWorkspaceRoot(root);
   const ws = wsRoot ? loadWorkspace(wsRoot) : null;
   const key = wsRoot ? relativeTo(root, wsRoot) : null;
   if (!ws || !key) return null;
-  const entry = (Array.isArray(ws.repos) ? ws.repos : [])
-    .find((r) => typeof r?.path === 'string' && relativeTo(resolve(wsRoot, r.path), wsRoot) === key);
-  return VISIBILITIES.includes(entry?.visibility) ? entry.visibility : null;
+  return (Array.isArray(ws.repos) ? ws.repos : [])
+    .find((r) => typeof r?.path === 'string' && relativeTo(resolve(wsRoot, r.path), wsRoot) === key) ?? null;
 }
+
+/** The visibility recorded on the repo's workspace.json `entry`, or null. */
+const recordedVisibility = (entry) => (VISIBILITIES.includes(entry?.visibility) ? entry.visibility : null);
+
+/** The deploy target the last `--apply` recorded on the repo's workspace.json `entry` (`standards.deploy`), or null. */
+const recordedDeploy = (entry) => (DEPLOY_TARGETS.includes(entry?.standards?.deploy) ? entry.standards.deploy : null);
 
 /**
  * What the options select: the stack module, the deploy target and the skipped items with their
@@ -239,8 +244,9 @@ function recordedVisibility(root) {
  * falls away with the image or by its target is a consequence, not a deviation.
  */
 function selection(root, model, { stack, deploy, visibility: given, without, starter, with: withIds }, stacksDir) {
+  const entry = recordedEntry(root);
   // An explicit --visibility wins, then what workspace.json records for the repo, else public.
-  const visibility = given ?? recordedVisibility(root) ?? 'public';
+  const visibility = given ?? recordedVisibility(entry) ?? 'public';
   if (deploy !== undefined && !DEPLOY_TARGETS.includes(deploy)) {
     throw new Error(`--deploy must be one of ${DEPLOY_TARGETS.join(', ')}`);
   }
@@ -252,7 +258,9 @@ function selection(root, model, { stack, deploy, visibility: given, without, sta
   const stackId = stack ?? defaultStack(root);
   const options = optionModules(model, withIds, stackId);
   const module = stackId ? loadStack(stackId, stacksDir) : null;
-  const target = deploy ?? defaultDeploy(root);
+  // An explicit --deploy wins, then the target the last --apply recorded, else the detected one. The record comes
+  // before the detection because the Dockerfile the standard writes is itself evidence for 'container'.
+  const target = deploy ?? recordedDeploy(entry) ?? defaultDeploy(root);
   if (starter && !module?.starter.length) {
     throw new Error('--starter needs a stack module with a starter; '
       + (stackId ? `'${stackId}' has none` : 'no stack detected (choose one with --stack)'));
@@ -483,8 +491,9 @@ function uncommitted(root, files) {
 }
 
 /**
- * Records `standards` on the repo's entry in the enclosing workspace.json, and refreshes its `isCode` and `stacks`
- * from this repo's own files (never the whole workspace): the entry was written when the repo was still empty.
+ * Records `standards` (`modules`, the `deploy` target, `deviations`) on the repo's entry in the enclosing
+ * workspace.json, and refreshes its `isCode` and `stacks` from this repo's own files (never the whole workspace):
+ * the entry was written when the repo was still empty.
  * `{ dir, recorded }`, plus a `reason` when there is no entry to record on; null outside a workspace.
  */
 function record(root, standards) {
@@ -503,7 +512,8 @@ function record(root, standards) {
 
 /**
  * The standard for the code repo `dir`. Options: `stack` (default: detected), `deploy`
- * (container | webspace | paas | none; default: detected, else none), `visibility` (public | private;
+ * (container | webspace | paas | none; default: the target the last `apply` recorded in workspace.json, else
+ * detected, else none), `visibility` (public | private;
  * default public), `without` (['<id>=<reason>']), `with` (option module ids, recorded in `modules`), `starter` (also write the stack module's starter
  * project, for an empty repo; an error without a module that has one), `apply`. `stacksDir` replaces
  * the stack modules folder.
@@ -512,8 +522,8 @@ function record(root, standards) {
  * skipped), the files to write (create | exists), deviations and notes. For an existing project
  * this plan is the gap list; a folder that does not exist yet is planned as an empty repo (the confirmation
  * of a new project, before `git init`). With `apply` it writes the missing files (never overwrites), commits
- * them in one commit (no push), records `standards` in the enclosing workspace.json and returns the
- * plan's files with `created`, `skipped`, `committed`, `commit` and `workspace`; `items` show the state afterwards.
+ * them in one commit (no push), records `standards` (with the deploy target it used) in the enclosing
+ * workspace.json and returns the plan's files with `created`, `skipped`, `committed`, `commit` and `workspace`; `items` show the state afterwards.
  * When git refuses the commit, the result is `ok: false` with `reason`; the written files stay, and a rerun
  * commits them (written files with the planned content that are not in HEAD yet).
  * Throws before writing anything when an option is invalid, `dir` is no git repo, or (with files to write)
@@ -554,7 +564,7 @@ export function standard(dir, opts = {}, { stacksDir = STACKS_DIR } = {}) {
       files: plan.files, created, skipped, committed: [], commit: null, workspace: null,
     };
   }
-  const workspace = record(root, { modules: plan.modules, deviations: sel.deviations });
+  const workspace = record(root, { modules: plan.modules, deploy: sel.deploy, deviations: sel.deviations });
   const after = report(root, model, sel);
   return {
     ok: true, repo: root, applied: true, ...after, files: plan.files, created, skipped, committed, commit: done.head, workspace,

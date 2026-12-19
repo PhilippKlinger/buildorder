@@ -1,9 +1,9 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { repoRoot } from '../helpers/repo.mjs';
-import { cleanup, cli, codeRepo, commitAll, fakeHome, gitIn, gitInit, tempDir, tmp, write } from '../helpers/cli.mjs';
+import { cleanup, cli, codeRepo, commitAll, fakeHome, gitIn, gitInit, ownFilter, tempDir, tmp, write } from '../helpers/cli.mjs';
 
 after(cleanup);
 
@@ -428,4 +428,26 @@ test('detect shortens long skill names too (review 1.3 I6)', () => {
   assert.equal(d.skills.personal[0].name, 'n'.repeat(64));
   assert.equal(d.skills.repos[0].skills[0].name.length, 64);
   assert.equal(d.skills.personal[0].description, 'short');
+});
+
+test('a repo whose own config sets a filter command has unknown changes, and the command does not run', () => {
+  const root = tmp('filter');
+  const app = codeRepo(null, undefined, { dir: join(root, 'app') });
+  const marker = ownFilter(app, 'src/main.ts');
+  const { app: inside } = byPath(detect(root));
+  assert.equal(inside.dirty, null);
+  assert.equal(inside.untrustedConfig, true);
+  const { workspaceProposal } = detect(app);
+  assert.equal(workspaceProposal.dirty, null);
+  assert.equal(workspaceProposal.untrustedConfig, true);
+  assert.equal(existsSync(marker), false, 'the filter command ran');
+});
+
+test('a failed git status leaves dirty unknown', () => {
+  const root = tmp('broken');
+  const app = codeRepo(null, undefined, { dir: join(root, 'app') });
+  writeFileSync(join(app, '.git', 'index'), 'broken');
+  const { app: inside } = byPath(detect(root));
+  assert.equal(inside.dirty, null);
+  assert.equal(inside.untrustedConfig, undefined);
 });

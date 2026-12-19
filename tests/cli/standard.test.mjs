@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { chmodSync, existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { cleanup, cli, codeRepo, gitIn, gitInit, tmp, write } from '../helpers/cli.mjs';
-import { multiRepoWorkspace } from '../helpers/workspace.mjs';
+import { makeWorkspace, multiRepoWorkspace } from '../helpers/workspace.mjs';
 
 after(cleanup);
 
@@ -305,3 +305,40 @@ test('an explicit --visibility overrides the recorded one', () => {
   const { root } = multiRepoWorkspace({ registered: true, visibility: { 'shop/api': 'private' } });
   assert.equal(cli('plan', join(root, 'shop', 'api'), '--visibility', 'public').json.visibility, 'public');
 });
+
+// --- the recorded deploy target is the default: the Dockerfile the standard wrote must not turn it into container ---
+
+const NO_GAPS = 'No gaps: every repo item of the standard is present or deliberately skipped.\n';
+const DEPLOY_ITEM = {
+  webspace: { state: 'present' },
+  none: { state: 'skipped', reason: 'deploy target none' },
+  paas: { state: 'skipped', reason: 'deploy target paas: the provider deploys, no CD file' },
+};
+
+for (const target of Object.keys(DEPLOY_ITEM)) {
+  test(`a later run without --deploy keeps the target ${target} of the react starter and plans no container deploy`, () => {
+    const ws = makeWorkspace();
+    const dir = localGit(join(ws, 'app'));
+    const first = standard(dir, '--stack', 'react', '--deploy', target, '--starter', '--apply');
+    assert.ok(first.created.includes('Dockerfile'), 'the react module ships a Dockerfile');
+    const head = gitIn(dir, 'rev-parse', 'HEAD');
+
+    for (const command of ['standard', 'plan']) {
+      const later = cli(command, dir).json;
+      assert.equal(later.deploy, target, command);
+      assert.deepEqual(later.items.find((i) => i.id === 'deploy'),
+        { id: 'deploy', class: 'standard', provider: 'docker-cicd', ...DEPLOY_ITEM[target] }, command);
+      assert.deepEqual(later.files.filter((f) => f.state === 'create'), [], `${command}: nothing left to write`);
+      assert.ok(!later.files.some((f) => f.path === '.github/workflows/deployment.yml'), command);
+    }
+    assert.equal(cli('standard', dir, '--gaps').stdout, NO_GAPS);
+
+    // A second --apply writes and commits nothing.
+    const again = standard(dir, '--apply');
+    assert.equal(again.deploy, target);
+    assert.deepEqual(again.created, []);
+    assert.equal(again.commit, null);
+    assert.equal(gitIn(dir, 'rev-parse', 'HEAD'), head);
+    assert.equal(existsSync(join(dir, '.github', 'workflows', 'deployment.yml')), false);
+  });
+}

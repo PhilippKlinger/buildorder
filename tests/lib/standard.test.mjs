@@ -124,6 +124,7 @@ test('--apply writes the missing files, keeps existing ones, makes one commit an
     stacks: ['docker', 'github-actions'],
     standards: {
       modules: ['fake', 'docker-cicd'],
+      deploy: 'container',
       deviations: [{ id: 'deploy', class: 'standard', reason: 'deployed by hand for now' }],
     },
   }]);
@@ -392,4 +393,63 @@ test('action-pins without any workflow does not claim unpinned actions', () => {
   // With a workflow that does use an unpinned action the old reason stays.
   write(dir, { '.github/workflows/x.yml': 'jobs:\n  a:\n    steps:\n      - uses: actions/checkout@v4\n' });
   assert.match(run(dir).items.find((i) => i.id === 'action-pins').reason, /not pinned to a full commit SHA/);
+});
+
+// --- the deploy target of an --apply is recorded and is the default of later runs ---
+
+/** A workspace whose workspace.json lists the repo `app` (one commit); `entry` adds fields to that entry. */
+function workspaceRepo(label, entry = {}, files = { 'README.md': '# app\n' }) {
+  const ws = tempDir(label);
+  write(ws, { '.claude/workspace.json': JSON.stringify({ schemaVersion: 1, name: 'demo', repos: [{ path: 'app', ...entry }] }) });
+  return { ws, dir: repo(null, files, { dir: join(ws, 'app') }) };
+}
+const recordedDeploy = (ws) => JSON.parse(read(ws, '.claude/workspace.json')).repos[0].standards?.deploy;
+/** A run that names no deploy target. */
+const undecided = (dir, opts = {}) => standard(dir, { stack: 'fake', ...opts }, { stacksDir: FAKE_STACKS });
+
+test('--apply records the deploy target it used, also a detected one, and a later run keeps it', () => {
+  const { ws, dir } = workspaceRepo('standard deploy default');
+  // No evidence in the repo, so nothing is deployed; the Dockerfile written now is evidence for container afterwards.
+  const first = undecided(dir, { apply: true });
+  assert.equal(first.deploy, 'none');
+  assert.ok(first.created.includes('Dockerfile'));
+  assert.equal(recordedDeploy(ws), 'none');
+
+  const later = undecided(dir);
+  assert.equal(later.deploy, 'none');
+  assert.equal(later.items.find((i) => i.id === 'deploy').state, 'skipped');
+  assert.deepEqual(later.files.filter((f) => f.state === 'create'), []);
+});
+
+test('an explicit --deploy overrides the recorded target: a plan leaves the record, --apply replaces it', () => {
+  const { ws, dir } = workspaceRepo('standard deploy override');
+  run(dir, { apply: true, deploy: 'none' });
+  assert.equal(recordedDeploy(ws), 'none');
+
+  const plan = run(dir, { deploy: 'webspace' });
+  assert.equal(plan.deploy, 'webspace');
+  assert.deepEqual(plan.files.filter((f) => f.state === 'create').map((f) => f.path), ['.github/workflows/deployment-webspace.yml']);
+  assert.equal(recordedDeploy(ws), 'none', 'the plan is read-only');
+  assert.equal(undecided(dir).deploy, 'none');
+
+  const applied = run(dir, { apply: true, deploy: 'webspace' });
+  assert.deepEqual(applied.created, ['.github/workflows/deployment-webspace.yml']);
+  assert.equal(recordedDeploy(ws), 'webspace');
+  assert.equal(undecided(dir).deploy, 'webspace');
+});
+
+test('without a recorded deploy target the detected one decides, as before (workspace.json of an older version)', () => {
+  // The entry as an older version wrote it: standards without a deploy target.
+  const old = { standards: { modules: ['fake', 'docker-cicd'], deviations: [] } };
+  const docker = workspaceRepo('standard deploy old docker', old, { 'README.md': '# app\n', Dockerfile: 'FROM scratch\n' });
+  assert.equal(undecided(docker.dir).deploy, 'container');
+  const paas = workspaceRepo('standard deploy old paas', old, { 'README.md': '# app\n', 'netlify.toml': '' });
+  assert.equal(undecided(paas.dir).deploy, 'paas');
+  assert.equal(undecided(workspaceRepo('standard deploy old plain', old).dir).deploy, 'none');
+  assert.equal(undecided(workspaceRepo('standard deploy no standards').dir).deploy, 'none');
+
+  // A value that is no deploy target is no record.
+  const invalid = workspaceRepo('standard deploy invalid', { standards: { modules: [], deploy: 'ftp', deviations: [] } },
+    { 'README.md': '# app\n', 'netlify.toml': '' });
+  assert.equal(undecided(invalid.dir).deploy, 'paas');
 });
