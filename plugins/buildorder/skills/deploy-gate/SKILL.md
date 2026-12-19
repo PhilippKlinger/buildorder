@@ -56,6 +56,9 @@ If the deploy workflow of the target is missing, the verdict is NO-GO with "the 
 this applies only for the targets `container` and `webspace`: a repo with the docker-cicd module and the plan target
 `container` or `webspace` but no deploy workflow file.
 
+If `buildorder.mjs status` says `changes not read` for the repo, its own git config may start programs: run no
+`git status` or `git diff` there; check 1 is then NO-GO with that reason.
+
 | # | Check | How |
 |---|---|---|
 | 1 | On `main`, clean, pushed | `git -C "<repo folder>" branch --show-current` is `main`; `git -C "<repo folder>" status --porcelain` is empty; `git -C "<repo folder>" rev-parse HEAD` equals `git -C "<repo folder>" rev-parse origin/main` |

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { normalizePath } from '../../plugins/buildorder/lib/paths.mjs';
@@ -234,7 +234,7 @@ function versionWithPath(path, cwd) {
   return JSON.parse(out);
 }
 
-const NO_GIT = { ok: false, stdout: '', stderr: '' };
+const NO_GIT = { ok: false, code: null, stdout: '', stderr: '' };
 
 test('without git on PATH every call is a plain failure', () => {
   const dir = tmp();
@@ -367,6 +367,70 @@ test('status and diff do not enter submodules, whose own config is not checked',
     }
     gitResult(repo, STATUS, opts);
     assert.equal(existsSync(marker), true, 'control: a plain status does run it');
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('a filter command that ends in a newline is not taken for an empty one', () => {
+  const { base, repo, marker, opts } = filteredRepo();
+  try {
+    gitResult(repo, ['config', 'filter.x.clean', `${markerCommand(marker)}\n`]);
+    assert.equal(startsPrograms(repo, opts), true);
+    assert.equal(worktreeResult(repo, STATUS, opts).untrusted, true);
+    assert.equal(existsSync(marker), false, 'the filter command ran');
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('a config too large to read is not trusted', () => {
+  const { base, repo, opts } = filteredRepo();
+  try {
+    writeFileSync(join(repo, '.git', 'config'), `[filter "big"]\n\tclean = ${'a'.repeat(33 * 1024 * 1024)}\n`, { flag: 'a' });
+    assert.equal(startsPrograms(repo, opts), true);
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('diff does not rewrite the index, which would run the repo\'s post-index-change hook', () => {
+  const { base, repo, marker } = untrustedRepo();
+  try {
+    const hook = join(repo, '.git', 'hooks', 'post-index-change');
+    mkdirSync(dirname(hook), { recursive: true });
+    writeFileSync(hook, `#!/bin/sh\n${markerCommand(marker)}\n`, { mode: 0o755 });
+    const touch = () => utimesSync(join(repo, 'a.txt'), new Date(0), new Date(0)); // new time, same content
+    touch();
+    assert.equal(gitResult(repo, ['--no-optional-locks', 'diff', '--text']).ok, true);
+    assert.equal(existsSync(marker), false, 'the hook ran');
+    execFileSync('git', ['diff'], { cwd: repo });
+    assert.equal(existsSync(marker), true, 'control: a plain diff does run it');
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('diff shows a moved submodule by commit and does not run its diff.external', () => {
+  const { base, repo, marker, opts } = filteredRepo();
+  try {
+    const sub = join(repo, 'sub');
+    mkdirSync(sub);
+    gitResult(sub, ['init', '-q']);
+    const commitIn = (text) => {
+      writeFileSync(join(sub, 's.txt'), text);
+      gitResult(sub, ['add', '--', 's.txt']);
+      gitResult(sub, [...IDENTITY, 'commit', '-q', '-m', 's']);
+      return gitResult(sub, ['rev-parse', 'HEAD']).stdout;
+    };
+    const first = commitIn('one\n');
+    gitResult(repo, ['update-index', '--add', '--cacheinfo', `160000,${first},sub`]);
+    const second = commitIn('two\n');
+    gitResult(sub, ['config', 'diff.external', markerCommand(marker)]);
+    gitResult(repo, ['config', 'diff.submodule', 'diff']);
+    const r = worktreeResult(repo, ['diff', '--no-ext-diff', '--', 'sub'], opts);
+    assert.match(r.stdout, new RegExp(`\\+Subproject commit ${second}`));
+    assert.equal(existsSync(marker), false, 'diff.external of the submodule ran');
   } finally {
     rmSync(base, { recursive: true, force: true });
   }

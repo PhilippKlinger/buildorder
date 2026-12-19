@@ -36,6 +36,8 @@ git commands, and never pass `--fix` or `--comment` to `/code-review`.
   or says it found none; then take them over without rewording. If it cannot run, or only reports that it started or
   runs in the background, it is *pending* (its findings arrive separately in the main conversation): review the
   diff yourself as in root mode.
+- If `buildorder.mjs status` says `changes not read` for the repo, its own git config may start programs: run no
+  `git status` or `git diff` there, name that as the first finding and ask the user to look at the config.
 - **Root:** review the same scope yourself. Committed: `git -C "<repo folder>" diff origin/HEAD...` (without
   `origin/HEAD`: `main...`); uncommitted: `git -C "<repo folder>" diff HEAD`; new files: the `??` entries of
   `git -C "<repo folder>" status --porcelain`, read in full. A branch or range target replaces the committed range;

@@ -13,10 +13,15 @@ const REDIRECTING = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE'];
 // - core.fsmonitor: a command that status, diff, ls-files, add and commit run to ask for changed
 //   files. Empty, not `false`: git before 2.36 takes any other value for the command.
 // - log.showSignature: lets log hand a signed commit to gpg.program.
+// - diff.autoRefreshIndex: lets diff rewrite the index, which runs the post-index-change hook.
+// - diff.submodule: `diff` starts a second git diff inside a moved submodule, under its own config.
 // Filter drivers have free names and cannot be set here: worktreeResult checks them.
 // Hooks and commit signing are left alone: `standard --apply` commits in the user's repo, where
 // the user's own hooks and signing have to work.
-const UNTRUSTED_CONFIG = ['-c', 'core.fsmonitor=', '-c', 'log.showSignature=false'];
+const UNTRUSTED_CONFIG = [
+  '-c', 'core.fsmonitor=', '-c', 'log.showSignature=false',
+  '-c', 'diff.autoRefreshIndex=false', '-c', 'diff.submodule=short',
+];
 
 // What Node starts without a shell on Windows (libuv tries exactly these two).
 const DIRECT = ['.com', '.exe'];
@@ -88,7 +93,7 @@ function childEnv(extra = {}) {
  */
 export function gitResult(cwd, args, opts = {}) {
   const program = gitProgram();
-  if (program === null) return { ok: false, stdout: '', stderr: '' }; // as a spawn that finds no git
+  if (program === null) return { ok: false, code: null, stdout: '', stderr: '' }; // as a spawn that finds no git
   const safe = opts.safeDirectory ? ['-c', `safe.directory=${opts.safeDirectory}`] : [];
   const r = spawnSync(program, [...UNTRUSTED_CONFIG, ...safe, ...args], {
     cwd,
@@ -99,6 +104,7 @@ export function gitResult(cwd, args, opts = {}) {
   });
   return {
     ok: !r.error && r.status === 0,
+    code: r.error ? null : r.status, // null: git did not start, was killed or wrote too much
     stdout: opts.trim === false ? (r.stdout ?? '') : (r.stdout ?? '').trim(),
     stderr: (r.stderr ?? '').trim(),
   };
@@ -124,7 +130,9 @@ export const UNTRUSTED = "the repo's own git config starts programs (a filter dr
 export function startsPrograms(cwd, opts = {}) {
   const r = gitResult(cwd, ['config', '--show-scope', '-z', '--includes', '--get-regexp',
     '^(filter|lfs\\.extension)\\..*\\.(clean|process)$'], { ...opts, trim: false });
-  if (!r.ok) return r.stderr !== ''; // without a match git config fails silently
+  if (gitProgram() === null) return false; // nothing can run
+  // Only a silent exit 1 means "no such entry"; any other failure proves nothing.
+  if (!r.ok) return r.code !== 1 || r.stderr !== '';
   const users = new Set();
   const own = [];
   // `<scope> NUL <key> LF <value> NUL`, repeated.
@@ -132,7 +140,8 @@ export function startsPrograms(cwd, opts = {}) {
   for (let i = 0; i + 1 < tokens.length; i += 2) {
     const entry = tokens[i + 1];
     if (['system', 'global', 'command'].includes(tokens[i])) users.add(entry);
-    else if (!entry.endsWith('\n')) own.push(entry); // an empty command starts nothing
+    // Only an empty command starts nothing. The value follows the first LF and may end in one itself.
+    else if (entry.indexOf('\n') !== entry.length - 1) own.push(entry);
   }
   return own.some((entry) => !users.has(entry));
 }

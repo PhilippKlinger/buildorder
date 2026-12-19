@@ -212,3 +212,13 @@ test('a repo whose own config sets a filter command is reported, not read', () =
   assert.doesNotMatch(text, /clean/);
   assert.equal(existsSync(marker), false, 'the filter command ran');
 });
+
+test('a failed git status is reported as unknown, not as clean', () => {
+  const root = workspace('status broken', ['app']);
+  const app = codeRepo(null, undefined, { dir: join(root, 'app') });
+  writeFileSync(join(app, '.git', 'index'), 'broken');
+  const p = place(status(root), 'app');
+  assert.equal(p.changed, null);
+  assert.equal(p.untrusted, undefined);
+  assert.match(cli('status', root).stdout, /- app: main, changes not read \(git status failed\)/);
+});

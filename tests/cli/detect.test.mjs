@@ -442,3 +442,12 @@ test('a repo whose own config sets a filter command has unknown changes, and the
   assert.equal(workspaceProposal.untrustedConfig, true);
   assert.equal(existsSync(marker), false, 'the filter command ran');
 });
+
+test('a failed git status leaves dirty unknown', () => {
+  const root = tmp('broken');
+  const app = codeRepo(null, undefined, { dir: join(root, 'app') });
+  writeFileSync(join(app, '.git', 'index'), 'broken');
+  const { app: inside } = byPath(detect(root));
+  assert.equal(inside.dirty, null);
+  assert.equal(inside.untrustedConfig, undefined);
+});
