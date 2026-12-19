@@ -242,31 +242,33 @@ function grammarTargets(commands, cwd) {
 const END = String.raw`(?![^ \t;&|\r\n])`;
 const WORD = String.raw`[\p{L}\p{N}_./:=@%+,*?~^#!-]`;
 const part = (source) => new RegExp(source, 'uy');
-const REDIRECT = part(String.raw`[12]?>(?:&[12]|>?[ \t]*\/dev\/null|[ \t]*\$null)${END}`);
+const REDIRECT = part(String.raw`(?:[12*]?|&)>(?:&[12]|>?[ \t]*\/dev\/null|[ \t]*\$null)${END}`);
 const BASH_FORMS = [
   /[ \t]+(?:\\\n[ \t]*)*/y, // blanks, also with a line continuation
   REDIRECT,
   // Words and strings, also glued: 'it'\''s'. In "..." a $ may name a variable, but not start $( ${x:- or $[.
-  part(String.raw`(?:${WORD}|'[^']*'|\\[^\r\n]|\$'(?:[^'\\]|\\[^\r\n])*'|"(?:[^"\\$${'`'}]|\\[^\r\n]|\$\{\w+\}|\$(?![({\[\\]))*")+${END}`),
+  part(String.raw`(?:${WORD}|\$\w+(?![\w({\[])|'[^']*'|\\[^\r\n]|\$'(?:[^'\\]|\\[^\r\n])*'|"(?:[^"\\$${'`'}]|\\[^\r\n]|\$\{\w+\}|\$(?![({\[\\]))*")+${END}`),
   // "$(cat <<'EOF' ... EOF )" and <<'EOF' ... EOF: nothing expands, and the first EOF line is the end.
-  part(String.raw`"\$\(cat <<(['"])(\w+)\1\n(?:(?!\2\n)[^\r\n]*\n)*\2\n[ \t]*\)"${END}`),
-  part(String.raw`<<(['"])(\w+)\1\n(?:(?!\2(?:\n|$))[^\r\n]*\n)*\2(?=\n|$)`),
+  part(String.raw`"\$\(cat <<[ \t]*(['"])(\w+)\1\n(?:(?!\2\n)[^\r\n]*\n)*\2\n[ \t]*\)"${END}`),
+  part(String.raw`<<[ \t]*(['"])(\w+)\1\n(?:(?!\2(?:\n|$))[^\r\n]*\n)*\2(?=\n|$)`),
   // The same with a bare EOF, as long as the text holds nothing that expands.
-  part(String.raw`"\$\(cat <<(\w+)\n(?:(?!\1\n)[^\r\n$\\${'`'}]*\n)*\1\n[ \t]*\)"${END}`),
+  part(String.raw`"\$\(cat <<[ \t]*(\w+)\n(?:(?!\1\n)[^\r\n$\\${'`'}]*\n)*\1\n[ \t]*\)"${END}`),
+  part(String.raw`<<[ \t]*(\w+)\n(?:(?!\1(?:\n|$))[^\r\n$\\${'`'}]*\n)*\1(?=\n|$)`),
+  part(String.raw`<[ \t]*${WORD}+${END}`), // < msg.txt
 ];
 // PowerShell takes typographic quotes for plain ones, and a word that ends in a comma goes on in the next line.
 const NL = String.raw`(?:\r\n|\n|\r)`;
 const POWERSHELL_FORMS = [
   /[ \t]+(?:`\r?\n[ \t]*)*/y,
   REDIRECT,
-  part(String.raw`${WORD}+(?<!,)${END}`),
+  part(String.raw`(?:${WORD}|\\|\$(?:env:)?\w+(?![\w({\[]))+(?<!,)${END}`),
   part(String.raw`'(?:[^'\u2018-\u201b]|'')*'${END}`),
   part(String.raw`"(?:[^"$${'`'}\u201c-\u201e]|""|${'`'}[^\r\n]|\$(?!\())*"${END}`),
   part(String.raw`@'[ \t]*${NL}(?:(?!['\u2018-\u201b]@)[^\r\n]*${NL})*'@${END}`),
   part(String.raw`@"[ \t]*${NL}(?:(?!["\u201c-\u201e]@)(?:[^\r\n$${'`'}]|${'`'}[^\r\n]|\$(?!\())*${NL})*"@${END}`),
 ];
 // What may read the output of the commit while it runs.
-const PIPE = /\|[ \t]*(?:tail|head|cat|select-object|out-null|out-string)\b[^\r\n;&|`$()<>{}]*(?=$|[;\r\n]|&&)/iy;
+const PIPE = /\|[ \t]*(?:tail|head|cat|select-object|out-null|out-string)(?![^ \t;&|\r\n])[^\r\n;&|`$()<>{}\\,]*(?=$|;|\r?\n|&&|\|\|)/iy;
 
 /** Whether the text after the commit word may run a command before or beside the commit. */
 function tailRunsCommand(tail, powershell) {
@@ -274,8 +276,8 @@ function tailRunsCommand(tail, powershell) {
   let i = 0;
   while (i < tail.length) {
     // After a line break or ; the commit is over, after && or || too, unless a later & moves all of it aside.
-    if (/[;\r\n]/.test(tail[i])) return false;
-    if (tail.startsWith('&&', i) || tail.startsWith('||', i)) return /(?<![&>])&(?![&>\d])/.test(tail.slice(i));
+    if ((powershell ? /[;\r\n]/y : /;|\r?\n/y).test(tail.slice(i))) return false;
+    if (tail.startsWith('&&', i) || tail.startsWith('||', i)) return /(?<![&>])&(?![&>])/.test(tail.slice(i));
     const form = forms.find((re) => {
       re.lastIndex = i;
       return re.test(tail);

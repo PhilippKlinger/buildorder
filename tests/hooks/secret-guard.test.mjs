@@ -460,3 +460,46 @@ test('a committed secret file with a new time but the same content does not bloc
   write(app, { '.env': 'PORT=3001\n' });
   assert.match(assertDeny(commit('git commit -am x', { cwd: app })), /\.env is a secret file/);
 });
+
+test('allows the -F form of the hint and other everyday endings unquoted', () => {
+  const { app } = staged({ 'a.js': 'const a = 1;\n' });
+  for (const command of [
+    'git commit -F $TMPDIR/msg.txt',
+    'git commit -F - < msg.txt',
+    'git commit -F - <<EOF\nfix(x): y\nEOF',
+    "git commit -m \"$(cat << 'EOF'\nfix: `x`\nEOF\n)\"",
+    'git commit -m x 2>&1 | tail -3 || true',
+    'git commit -m x &>/dev/null',
+  ]) assertSilent(commit(command, { cwd: app }));
+  for (const command of [
+    'git commit -F C:\\tmp\\msg.txt',
+    'git commit -F .\\msg.txt',
+    'git commit -F $env:TEMP\\msg.txt',
+    'git commit -m "x" -- .\\src\\a.ts',
+    'git commit -m x *> $null',
+  ]) assertSilent(commit(command, { cwd: app, tool: 'PowerShell' }));
+});
+
+test('denies commands beside the commit in less obvious places', () => {
+  const { app } = staged({ 'a.js': 'const a = 1;\n' });
+  for (const command of [
+    'git commit -am x\r$(sh mk.sh)',
+    'git commit -am x | cat - \\\n| sh mk.sh',
+    'git commit -am x && true &2>/dev/null sh mk.sh',
+    'git commit -am x | cat.sh',
+  ]) assert.match(assertDeny(commit(command, { cwd: app })), /may create files/, command);
+  for (const command of ['git commit -am x | Select-Object -Last 3,\n(./mk.ps1)', 'git commit -F $x(./mk.ps1)']) {
+    assert.match(assertDeny(commit(command, { cwd: app, tool: 'PowerShell' })), /may create files/, command);
+  }
+});
+
+test('a committed binary secret file counts only when its content changed', () => {
+  const { app } = staged({ 'd.p12': 'a\0b\n', 'a.js': 'const a = 1;\n' });
+  commitAll(app);
+  write(app, { 'a.js': 'const a = 2;\n' });
+  gitIn(app, 'add', 'a.js');
+  utimesSync(join(app, 'd.p12'), new Date(0), new Date(0));
+  assertSilent(commit('git commit -m x', { cwd: app }));
+  write(app, { 'd.p12': 'a\0c\n' });
+  assert.match(assertDeny(commit('git commit -am x', { cwd: app })), /d\.p12 is a secret file/);
+});

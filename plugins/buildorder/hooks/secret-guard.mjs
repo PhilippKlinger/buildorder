@@ -74,6 +74,19 @@ function addedLines(diff) {
   return out;
 }
 
+// The unstaged names come from status: diff would also list files with a new time but the same content,
+// because lib/git.mjs keeps it from refreshing the index.
+const UNSTAGED = [...BASE, 'status', '--porcelain=v2', '-z', '--untracked-files=no', '--no-renames', '--ignore-submodules=dirty'];
+
+/** The tracked files whose working-tree content differs from the index, without deletions. */
+function unstagedNames(stdout) {
+  return names(stdout).flatMap((entry) => {
+    // `1 XY sub mH mI mW hH hI path`, unmerged `u XY sub m1 m2 m3 mW h1 h2 h3 path`
+    const m = /^(?:1 .([^.D]) (?:\S+ ){6}|u (?:\S+ ){9})([^]+)$/.exec(entry);
+    return m ? [m[2]] : [];
+  });
+}
+
 /** The names from a `-z` listing. */
 const names = (stdout) => stdout.split('\0').filter((n) => n !== '');
 
@@ -133,10 +146,9 @@ export default function secretGuard(input, { startPath, startUnclear, startHint,
   const seenFiles = new Set();
 
   for (const scope of passes) {
-    // Not --name-only: it also lists files with a new time but the same content, --numstat does not.
-    const nameRes = gitResult(startPath, [...BASE, ...DIFF, ...scope, '--numstat', '--no-renames', '-z']);
+    const nameRes = gitResult(startPath, scope.length ? [...BASE, ...DIFF, ...scope, '--name-only', '-z'] : UNSTAGED, { trim: false });
     if (!nameRes.ok) return unreadable(nameRes);
-    for (const name of names(nameRes.stdout).map((n) => n.replace(/^\S+\t\S+\t/, ''))) {
+    for (const name of scope.length ? names(nameRes.stdout) : unstagedNames(nameRes.stdout)) {
       if (isSecretFile(name) && !seenFiles.has(name)) {
         seenFiles.add(name);
         findings.push(`${name} is a secret file (never commit it)`);
