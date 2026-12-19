@@ -200,8 +200,8 @@ command. It flags secret files by name (`.env`, private keys, `*.pem` and simila
 (private keys, AWS, GitHub, Slack and Google keys, `sk-` API keys, Django `SECRET_KEY`, quoted passwords and
 tokens), and shows the findings masked. It fails closed: when git output cannot be read, the command does not
 show which repo the commit goes to, or something other than a leading `cd`, `git add` or another commit runs
-before the commit or inside its message (it may create files the scan cannot see yet), the commit is denied with a hint for a form it
-can read.
+before the commit or inside its message (it may create files the scan cannot see yet), the commit is denied with a
+hint for a form it can read.
 
 **Git in repos you did not write.** A copied project can bring its own git config, and git starts the programs it
 names. Buildorder switches off `core.fsmonitor`, signature checks and index rewrites for its own calls and fetches no
@@ -215,6 +215,8 @@ submodules are not reported. Hooks, filters and commit signing of a repo still r
 Known limits:
 
 - The `if: Bash(git *)` filter does not see `/usr/bin/git`, `git.exe` or `sh -c`.
+- The text after `commit` must have a known form: words, quoted strings, a heredoc or a PowerShell here-string, then
+  at most `| tail`, `| head` or similar. Anything else is denied; `git commit -F <file>` always works.
 - Shell aliases, git aliases and disguised commands are not recognised.
 - Only `commit` is scanned, not `merge`, `cherry-pick` or `am`, nor tools that commit without the word `git`.
 - A secret assigned without quotes (`DB_PASSWORD=value`) is not found, and a value that contains a placeholder

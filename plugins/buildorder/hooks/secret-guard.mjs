@@ -18,7 +18,7 @@ const BASE = [
 // --text: UTF-16, NUL bytes and -diff/binary attributes must not hide content.
 // --diff-filter=d: everything except deletions (type changes included).
 // --ignore-submodules=dirty: git would run status inside a submodule, under the submodule's own config.
-const DIFF = ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--no-relative', '-U0', '--diff-filter=d',
+const DIFF = ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--no-relative', '--diff-filter=d',
   '--ignore-submodules=dirty'];
 
 // The same budget as the git output of the diff passes (maxBuffer in lib/git.mjs).
@@ -133,15 +133,16 @@ export default function secretGuard(input, { startPath, startUnclear, startHint,
   const seenFiles = new Set();
 
   for (const scope of passes) {
-    const nameRes = gitResult(startPath, [...BASE, ...DIFF, ...scope, '--name-only', '-z']);
+    // Not --name-only: it also lists files with a new time but the same content, --numstat does not.
+    const nameRes = gitResult(startPath, [...BASE, ...DIFF, ...scope, '--numstat', '--no-renames', '-z']);
     if (!nameRes.ok) return unreadable(nameRes);
-    for (const name of names(nameRes.stdout)) {
+    for (const name of names(nameRes.stdout).map((n) => n.replace(/^\S+\t\S+\t/, ''))) {
       if (isSecretFile(name) && !seenFiles.has(name)) {
         seenFiles.add(name);
         findings.push(`${name} is a secret file (never commit it)`);
       }
     }
-    const diffRes = gitResult(startPath, [...BASE, ...DIFF, '--text', ...scope]);
+    const diffRes = gitResult(startPath, [...BASE, ...DIFF, '-U0', '--text', ...scope]);
     if (!diffRes.ok) return unreadable(diffRes);
     for (const { file, line, text } of addedLines(diffRes.stdout)) {
       const hit = scanLine(text.replaceAll('\0', '')); // UTF-16 text has NUL bytes between characters

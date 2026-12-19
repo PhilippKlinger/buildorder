@@ -1,6 +1,6 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { cleanup, commitAll, gitIn, ownFilter, tempDir, write } from '../helpers/cli.mjs';
 import { runHook } from '../helpers/hooks.mjs';
@@ -354,7 +354,6 @@ test('denies a commit whose message runs a command that may write files', () => 
     'git commit -a -F <(sh mk.sh)',
     'git commit -am "${ sh mk.sh; }"',
     'git commit -a -F - <<EOF\n$(sh mk.sh)\nEOF',
-    "git commit -am '\"$(cat <<'EOF'\n$(sh mk.sh)\nEOF\n)\"'",
     "git commit -m \"it's\" -m \"$(sh mk.sh)\" -m \"it's\"",
     "git commit -am \"$(cat <<'EOF'\nx\nEOF\nsh mk.sh)\"",
   ]) {
@@ -401,4 +400,63 @@ test('explains a commit that a partial clone cannot show', () => {
   const text = assertDeny(commit('git commit -m x', { cwd: app }));
   assert.match(text, /could not be read/);
   assert.match(text, /partial clone.*git diff --cached/);
+});
+
+test('denies every commit text outside the known message forms', () => {
+  const { app } = staged({ 'a.js': 'const a = 1;\n' });
+  for (const command of [
+    "git commit -am \"$(cat <<'EOF'\nx\nEOF\nsh mk.sh\nEOF\n)\"", // the heredoc ends at the first EOF
+    "git commit -am \"$(cat <<'EOF'\nx\nEOF\r\nsh mk.sh\nEOF\n)\"",
+    'git commit -am $\\\n(sh mk.sh)',
+    'git commit -am "$\\\n(sh mk.sh)"',
+    'git commit -am "${\\\n sh mk.sh; }"',
+    'git commit -am x & sh mk.sh',
+    'git commit -am x && true & sh mk.sh',
+    'git commit -am x | sh mk.sh',
+    'git commit -am x | tail -3 & sh mk.sh',
+    'git commit -aF =(sh mk.sh)',
+    'git commit -am "$(cat <<EOF\n$(sh mk.sh)\nEOF\n)"',
+  ]) assert.match(assertDeny(commit(command, { cwd: app })), /may create files/, command);
+  for (const command of [
+    'git commit -am x,\n(./mk.ps1)',
+    "git commit -am @'\nx\n'@(./mk.ps1)\n'@ '",
+    "git commit -am @'\nx\n\u2019@ (./mk.ps1)\n'@",
+    "git commit -am @'\nx\r'@ (./mk.ps1)\n'@",
+    'git commit -am "x\u201d (./mk.ps1) -m \u201cy"',
+    "git commit -am 'x\u2019 (./mk.ps1) -m \u2018y'",
+    'git commit -am @"\n$(./mk.ps1)\n"@',
+  ]) assert.match(assertDeny(commit(command, { cwd: app, tool: 'PowerShell' })), /may create files/, command);
+});
+
+test('allows ordinary messages of both shells', () => {
+  const { app } = staged({ 'a.js': 'const a = 1;\n' });
+  for (const command of [
+    'git commit -m "$(cat <<EOF\nfix: plain text\nEOF\n)"',
+    'git commit -m "$(cat <<"EOF"\nfix: `x`\nEOF\n)"',
+    'git commit -m "fix(x): rename \\`foo\\` in ${HOME}" 2>&1 | tail -3',
+    "git commit -m 'it'\\''s fine' && echo ok",
+    "git commit -m $'a\\nb' -- *.js",
+    'git commit \\\n  -m "fix(x): y"',
+    'git commit -m "café “new” (draft)" >/dev/null; echo $(date)',
+  ]) assertSilent(commit(command, { cwd: app }));
+  for (const command of [
+    'git commit -m @"\nfix(x): $name\n"@',
+    "git commit -m @'\r\nfix(x): y\r\n'@",
+    "git commit -m 'fix(x): it''s ok'",
+    'git commit -m "fix(x): don\'t use C:\\foo"',
+    'git commit -m "fix(x): costs 5`$" | Select-Object -Last 3',
+    'git commit -m "fix(x): $name"',
+    'git commit `\n  -m "fix(x): y"',
+  ]) assertSilent(commit(command, { cwd: app, tool: 'PowerShell' }));
+});
+
+test('a committed secret file with a new time but the same content does not block other commits', () => {
+  const { app } = staged({ '.env': 'PORT=3000\n', 'a.js': 'const a = 1;\n' });
+  commitAll(app);
+  write(app, { 'a.js': 'const a = 2;\n' });
+  gitIn(app, 'add', 'a.js');
+  utimesSync(join(app, '.env'), new Date(0), new Date(0));
+  assertSilent(commit('git commit -m x', { cwd: app }));
+  write(app, { '.env': 'PORT=3001\n' });
+  assert.match(assertDeny(commit('git commit -am x', { cwd: app })), /\.env is a secret file/);
 });

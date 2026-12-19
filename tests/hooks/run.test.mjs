@@ -314,7 +314,7 @@ test('secret reads the rest of a parsed commit as message text', () => {
   clear('cd app && git commit -m "fix #12"', root, app);
   clear("git commit -m 'cost: $5'", app, app);
   clear(`git commit -m "it's"`, app, app);
-  clear('git commit -m "open quote', app, app);
+  unclear('git commit -m "open quote', app); // no shell runs this
   // Escapes after the commit word cannot move the target.
   clear(`git commit -m it${BS}'s`, app, app);
   clear(`git commit -m "a${BS}"b"`, app, app);
