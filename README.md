@@ -203,6 +203,14 @@ show which repo the commit goes to, or something other than a leading `cd`, `git
 before the commit (it may create files the scan cannot see yet), the commit is denied with a hint for a form it
 can read.
 
+**Git in repos you did not write.** A copied project can bring its own git config, and git starts the programs it
+names. Buildorder switches off `core.fsmonitor` and signature checks for its own calls. It reads no changes in a repo
+whose own config sets a filter command (`filter.*`, `lfs.extension.*`) that your global git config does not hold with
+the same value: `status` and `detect` say so, `nest` refuses and the secret guard denies the commit. If you trust the
+filter, add the same entries to your global git config; for Git LFS, `git lfs install` does that. Changes inside
+submodules are not reported. Hooks, filters and commit signing of a repo still run when
+`standard --apply` commits in it.
+
 Known limits:
 
 - The `if: Bash(git *)` filter does not see `/usr/bin/git`, `git.exe` or `sh -c`.

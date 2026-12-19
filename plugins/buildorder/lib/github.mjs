@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { basename, join, relative, resolve, sep } from 'node:path';
 import { PLUGIN_ROOT, maskRemote } from './detect.mjs';
 import { writeJson } from './fsx.mjs';
-import { git, gitResult } from './git.mjs';
+import { git, gitResult, worktreeResult } from './git.mjs';
 import { relativeTo } from './paths.mjs';
 import { WORKSPACE_JSON, textHash } from './scaffold.mjs';
 import { VISIBILITIES } from './standard.mjs';
@@ -359,8 +359,8 @@ const skipAll = (reason) => STEPS.map((kind) => ({ kind, skipped: reason }));
  * The GitHub step per repo as data, read-only (no `gh`, no network, no file written):
  * `{ ok, repos: [{ path, slug, visibility, exists, steps }], docs }`. `exists` is true when the repo has an origin
  * on GitHub (only then may Init offer "settings only"). A step is `{ kind, commands: [string[]] }` or
- * `{ kind, skipped }`: `origin exists`, `no visibility` or `invalid name` for create; `no main` or `dirty` for
- * push; `no origin` for push and settings when there is nothing to push to; `duplicate name` for create (then push and
+ * `{ kind, skipped }`: `origin exists`, `no visibility` or `invalid name` for create; `no main`, `dirty` or
+ * `untrusted git config` (its own config would start programs, so its changes were not read) for push; `no origin` for push and settings when there is nothing to push to; `duplicate name` for create (then push and
  * settings are `no origin`) when another repo or the docs repo gets the same `owner/name`; `non-GitHub origin` for all three
  * when the origin is on another host (slug null). A public repo has two settings steps (alerts and secret scanning before push, the ruleset after it). A settings step lists `ticks`: the `--done` step of each
  * command (`settings:alerts`, `settings:secrets`, `settings:ruleset`). `docs` is null unless `docs` is set:
@@ -400,8 +400,9 @@ export function githubPlan(dir, { owner, name = [], docs = false } = {}) {
     if (early.length) steps.push(settingsStep(early));
     const hasMain = gitResult(abs, ['rev-parse', '--verify', '--quiet', 'refs/heads/main']).ok;
     // Without optional locks, status does not refresh and rewrite the index: the plan stays read-only.
-    const clean = gitResult(abs, ['--no-optional-locks', 'status', '--porcelain']);
+    const clean = worktreeResult(abs, ['--no-optional-locks', 'status', '--porcelain']);
     if (!hasMain) steps.push({ kind: 'push', skipped: 'no main' });
+    else if (clean.untrusted) steps.push({ kind: 'push', skipped: 'untrusted git config' });
     else if (!clean.ok || clean.stdout !== '') steps.push({ kind: 'push', skipped: 'dirty' });
     else steps.push({ kind: 'push', commands: [pushCommand(path)] });
     steps.push(settingsStep(parts.filter((n) => !early.includes(n))));

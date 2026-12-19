@@ -7,7 +7,7 @@
 // Fail closed: when git or a file cannot be read, the commit is denied.
 import { lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { gitResult } from '../lib/git.mjs';
+import { gitResult, startsPrograms, UNTRUSTED } from '../lib/git.mjs';
 import { isSecretFile, scanLine } from '../lib/secrets.mjs';
 
 const MAX_FINDINGS = 10;
@@ -17,13 +17,21 @@ const BASE = [
 ];
 // --text: UTF-16, NUL bytes and -diff/binary attributes must not hide content.
 // --diff-filter=d: everything except deletions (type changes included).
-const DIFF = ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--no-relative', '-U0', '--diff-filter=d'];
+// --ignore-submodules=dirty: git would run status inside a submodule, under the submodule's own config.
+const DIFF = ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--no-relative', '-U0', '--diff-filter=d',
+  '--ignore-submodules=dirty'];
 
 // The same budget as the git output of the diff passes (maxBuffer in lib/git.mjs).
 const MAX_UNTRACKED_BYTES = 32 * 1024 * 1024;
 const UNTRACKED_NOTE = ' (untracked, git add may pick it up)';
 
 const unreadable = () => ({ deny: 'buildorder: the staged changes could not be read, so this commit was blocked. Try again.' });
+// The hook runs before the permission prompt, so it must not start the program. Trusting it is the user's call.
+const untrustedConfig = () => ({
+  deny: `buildorder: ${UNTRUSTED}, so the changes were not checked for secrets and this commit was blocked. ` +
+    'Ask the user to look at the filter.* and lfs.extension.* entries of the repo config; only the user decides whether ' +
+    'to add the same entries to the global git config, which allows the check.',
+});
 const untrackedUnreadable = () => ({
   deny: 'buildorder: the untracked files that git add may pick up could not be read, so this commit was blocked. Try again.',
 });
@@ -109,6 +117,8 @@ export default function secretGuard(input, { startPath, startUnclear, startHint,
   // No second look at the command: run.mjs hands over a clear start folder only for a git commit
   // (a command it cannot read is unclear and denied above), and a regex here would miss folders
   // with & ; or | in their name.
+
+  if (startsPrograms(startPath)) return untrustedConfig();
 
   // A commit may take working-tree content (-a, pathspecs, --only, --include), so the unstaged
   // changes of tracked files are checked on every commit, besides the index.

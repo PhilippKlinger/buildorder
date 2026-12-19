@@ -31,6 +31,8 @@ chain with `&&`, `;` or pipes.
 1. Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/buildorder.mjs" detect "<workspace root>"` and take the entry of `repos`
    whose `path` is the repo. Use its `stacks`, `unsupported`, `deploy`, `remote`, `branch`, `dirty`, `ahead`,
    `workflows`, `hasTests` and `docker` as given. Do not detect these again.
+   `dirty: null` with `untrustedConfig: true` means the repo's own git config starts programs, so its changes were not
+   read: report that as a finding and run no `git status` or `git diff` there.
 2. Read only what the facts point to: README, manifests and lockfiles, Dockerfile and compose file, CI workflows,
    config and entry points, traces of today's deploy (deploy scripts, FTP or SFTP config, `.htaccess`).
    Read-only git commands (`git -C "<repo folder>" log`, `branch -a`, `tag`) are fine for age and branches.

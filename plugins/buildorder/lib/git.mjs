@@ -13,6 +13,7 @@ const REDIRECTING = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE'];
 // - core.fsmonitor: a command that status, diff, ls-files, add and commit run to ask for changed
 //   files. Empty, not `false`: git before 2.36 takes any other value for the command.
 // - log.showSignature: lets log hand a signed commit to gpg.program.
+// Filter drivers have free names and cannot be set here: worktreeResult checks them.
 // Hooks and commit signing are left alone: `standard --apply` commits in the user's repo, where
 // the user's own hooks and signing have to work.
 const UNTRUSTED_CONFIG = ['-c', 'core.fsmonitor=', '-c', 'log.showSignature=false'];
@@ -107,4 +108,42 @@ export function gitResult(cwd, args, opts = {}) {
 export function git(cwd, args, opts = {}) {
   const r = gitResult(cwd, args, opts);
   return r.ok ? r.stdout : '';
+}
+
+/** What a caller shows instead of the changes of a repo that `startsPrograms`. */
+export const UNTRUSTED = "the repo's own git config starts programs (a filter driver) that your global git config does not know";
+
+/**
+ * Whether reading the working tree at `cwd` would start a program that only the repo's own config names:
+ * status and diff run `filter.<name>.clean` or `.process` on changed files, and git-lfs runs
+ * `lfs.extension.<name>.clean`. The names are free, so UNTRUSTED_CONFIG cannot switch them off.
+ * An entry counts as trusted when the user's global or system config holds the same command under the
+ * same name. A config that cannot be read is not trusted (nor is any with git before 2.26, which has no
+ * --show-scope).
+ */
+export function startsPrograms(cwd, opts = {}) {
+  const r = gitResult(cwd, ['config', '--show-scope', '-z', '--includes', '--get-regexp',
+    '^(filter|lfs\\.extension)\\..*\\.(clean|process)$'], { ...opts, trim: false });
+  if (!r.ok) return r.stderr !== ''; // without a match git config fails silently
+  const users = new Set();
+  const own = [];
+  // `<scope> NUL <key> LF <value> NUL`, repeated.
+  const tokens = r.stdout.split('\0');
+  for (let i = 0; i + 1 < tokens.length; i += 2) {
+    const entry = tokens[i + 1];
+    if (['system', 'global', 'command'].includes(tokens[i])) users.add(entry);
+    else if (!entry.endsWith('\n')) own.push(entry); // an empty command starts nothing
+  }
+  return own.some((entry) => !users.has(entry));
+}
+
+/**
+ * gitResult for `status` and `diff`, the commands that read the working tree. In a repo that
+ * `startsPrograms` nothing runs: the result is `{ ok: false, untrusted: true }` with UNTRUSTED as stderr.
+ * Submodules are compared by commit only: git would run status inside them, under their own config.
+ */
+export function worktreeResult(cwd, args, opts = {}) {
+  if (startsPrograms(cwd, opts)) return { ok: false, untrusted: true, stdout: '', stderr: UNTRUSTED };
+  const at = args.findIndex((a) => a === 'status' || a === 'diff') + 1;
+  return gitResult(cwd, args.toSpliced(at, 0, '--ignore-submodules=dirty'), opts);
 }

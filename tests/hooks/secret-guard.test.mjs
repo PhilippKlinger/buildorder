@@ -1,8 +1,8 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { cleanup, commitAll, gitIn, tempDir, write } from '../helpers/cli.mjs';
+import { cleanup, commitAll, gitIn, ownFilter, tempDir, write } from '../helpers/cli.mjs';
 import { runHook } from '../helpers/hooks.mjs';
 import { fakeSecret, gitInit, makeWorkspace } from '../helpers/workspace.mjs';
 
@@ -324,4 +324,24 @@ test('file names with spaces and non-ASCII characters are reported as they are',
   const dir = 'my dir/' + String.fromCharCode(0xe4);
   const { app } = staged({ [dir + '/.env']: 'A=1\n' });
   assert.ok(assertDeny(commit('git commit -m x', { cwd: app })).includes(dir + '/.env'));
+});
+
+test('denies a commit in a repo whose own config sets a filter command, without running it', () => {
+  const { app } = staged({ 'a.js': 'const a = 1;\n' });
+  commitAll(app);
+  const marker = ownFilter(app, 'a.js');
+  const text = assertDeny(commit('git commit -am x', { cwd: app }));
+  assert.match(text, /own git config starts programs/);
+  assert.match(text, /only the user decides/);
+  assert.equal(existsSync(marker), false, 'the filter command ran');
+});
+
+test('allows the commit when the global git config holds the same filter command', () => {
+  const { app } = staged({ 'a.js': 'const a = 1;\n' });
+  commitAll(app);
+  const marker = ownFilter(app, 'a.js');
+  const global = join(tempDir('global'), 'gitconfig');
+  gitIn(app, 'config', '--file', global, 'filter.x.clean', gitIn(app, 'config', 'filter.x.clean').trim());
+  assertSilent(commit('git commit -am x', { cwd: app, env: { GIT_CONFIG_GLOBAL: global } }));
+  assert.equal(existsSync(marker), true, 'the trusted filter runs');
 });

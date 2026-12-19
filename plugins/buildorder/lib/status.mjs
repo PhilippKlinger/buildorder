@@ -3,7 +3,7 @@
 import { existsSync, realpathSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { findCodeRepos } from './detect.mjs';
-import { git, gitResult } from './git.mjs';
+import { git, gitResult, UNTRUSTED, worktreeResult } from './git.mjs';
 import { normalizePath } from './paths.mjs';
 import { findWorkspaceRoot, loadWorkspace } from './workspace.mjs';
 
@@ -18,6 +18,7 @@ function real(p) {
 
 /**
  * Git state of one folder: state 'ok' with branch, changes and upstream, or 'missing' / 'not-a-repo' / 'unreadable'.
+ * `changed` is null with `untrusted: true` when the repo's own config would start programs (see worktreeResult).
  * `exclude`: subfolders (relative, `/`-separated) whose content is no change of this folder (nested repos).
  */
 function describe(label, path, dir, exclude = []) {
@@ -32,8 +33,8 @@ function describe(label, path, dir, exclude = []) {
     return { label, path, state };
   }
   const pathspec = exclude.length ? ['--', '.', ...exclude.map((p) => `:(exclude,literal)${p}`)] : [];
-  const changed = git(dir, ['--no-optional-locks', 'status', '--porcelain', ...pathspec])
-    .split('\n').filter(Boolean).length;
+  const changes = worktreeResult(dir, ['--no-optional-locks', 'status', '--porcelain', ...pathspec]);
+  const changed = changes.untrusted ? null : changes.stdout.split('\n').filter(Boolean).length;
   const upstream = git(dir, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}']) || null;
   let ahead = null;
   let behind = null;
@@ -44,7 +45,7 @@ function describe(label, path, dir, exclude = []) {
     ahead = right || 0;
   }
   const branch = git(dir, ['branch', '--show-current']) || '(detached)';
-  return { label, path, state: 'ok', branch, changed, upstream, ahead, behind };
+  return { label, path, state: 'ok', branch, changed, upstream, ahead, behind, ...(changes.untrusted && { untrusted: true }) };
 }
 
 /**
@@ -93,7 +94,7 @@ export function formatStatus(result) {
       lines.push(`- ${label}: ${STATE_TEXT[p.state]}`);
       continue;
     }
-    const parts = [p.branch, p.changed ? `${p.changed} changed` : 'clean'];
+    const parts = [p.branch, p.untrusted ? `changes not read (${UNTRUSTED})` : p.changed ? `${p.changed} changed` : 'clean'];
     parts.push(p.upstream ? `${p.upstream}: ${p.ahead} ahead, ${p.behind} behind` : 'no upstream');
     lines.push(`- ${label}: ${parts.join(', ')}`);
   }

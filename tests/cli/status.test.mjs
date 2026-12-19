@@ -1,9 +1,9 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
-import { cleanup, cli, codeRepo, commitAll, gitIn, gitInit, tempDir, tmp, write } from '../helpers/cli.mjs';
+import { cleanup, cli, codeRepo, commitAll, gitIn, gitInit, ownFilter, tempDir, tmp, write } from '../helpers/cli.mjs';
 import { multiRepoWorkspace } from '../helpers/workspace.mjs';
 
 after(cleanup);
@@ -196,4 +196,19 @@ test('a repo recorded in another case is registered on Windows (review 1.3 C1)',
   ws.repos = ws.repos.map((r) => ({ ...r, path: r.path.toLowerCase() }));
   writeFileSync(file, JSON.stringify(ws, null, 2) + '\n');
   assert.deepEqual(status(root).warnings, []);
+});
+
+test('a repo whose own config sets a filter command is reported, not read', () => {
+  const root = workspace('status filter', ['app']);
+  const app = codeRepo(null, undefined, { dir: join(root, 'app') });
+  const marker = ownFilter(app, 'src/main.ts');
+  const p = place(status(root), 'app');
+  assert.equal(p.state, 'ok');
+  assert.equal(p.branch, 'main');
+  assert.equal(p.changed, null);
+  assert.equal(p.untrusted, true);
+  const text = cli('status', root).stdout;
+  assert.match(text, /- app: main, changes not read \(the repo's own git config starts programs/);
+  assert.doesNotMatch(text, /clean/);
+  assert.equal(existsSync(marker), false, 'the filter command ran');
 });

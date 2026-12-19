@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { normalizePath } from '../../plugins/buildorder/lib/paths.mjs';
-import { findGit, git, gitResult } from '../../plugins/buildorder/lib/git.mjs';
+import { findGit, git, gitResult, startsPrograms, UNTRUSTED, worktreeResult } from '../../plugins/buildorder/lib/git.mjs';
 
 // A temp dir must not be found inside an enclosing repository.
 const isolated = (dir) => ({ env: { GIT_CEILING_DIRECTORIES: dirname(dir) } });
@@ -253,4 +253,121 @@ test('a relative PATH entry is not searched from the folder git runs in', () => 
   assert.equal(versionWithPath(folder, dirname(folder)).ok, true);
   // The same folder, named relative to the cwd of the call.
   assert.deepEqual(versionWithPath(basename(folder), dirname(folder)), NO_GIT);
+});
+
+// --- Filter drivers: status and diff run the clean command of a driver on changed files. Its name is
+// free, so no fixed `-c` can switch it off; the working tree is read only when the user's own config
+// holds the same entry. ---
+
+/** `untrustedRepo` whose tracked file goes through the filter `x` and looks changed to git (same size). */
+function filteredRepo() {
+  const made = untrustedRepo();
+  writeFileSync(join(made.repo, '.git', 'info', 'attributes'), '* filter=x\n');
+  writeFileSync(join(made.repo, 'a.txt'), 'b\n');
+  const global = join(made.base, 'gitconfig');
+  writeFileSync(global, '');
+  const env = { GIT_CONFIG_GLOBAL: global, GIT_CONFIG_NOSYSTEM: '1' };
+  return { ...made, global, opts: { env } };
+}
+
+const setIn = (repo, file, key, value) => {
+  const r = gitResult(repo, ['config', '--file', file, key, value]);
+  assert.equal(r.ok, true, r.stderr);
+};
+
+for (const key of ['filter.x.clean', 'filter.x.process', 'lfs.extension.x.clean']) {
+  test(`worktreeResult reads nothing when the repo's own config sets ${key}`, () => {
+    const { base, repo, marker, opts } = filteredRepo();
+    try {
+      gitResult(repo, ['config', key, markerCommand(marker)]);
+      assert.equal(startsPrograms(repo, opts), true);
+      const r = worktreeResult(repo, STATUS, opts);
+      assert.deepEqual(r, { ok: false, untrusted: true, stdout: '', stderr: UNTRUSTED });
+      assert.equal(existsSync(marker), false, 'the filter command ran');
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+}
+
+test('a filter from an included file or the worktree config counts as the repo\'s own', () => {
+  const { base, repo, opts } = filteredRepo();
+  try {
+    setIn(repo, join(base, 'extra'), 'filter.x.clean', 'cat');
+    gitResult(repo, ['config', 'include.path', slashes(join(base, 'extra'))]);
+    assert.equal(startsPrograms(repo, opts), true);
+    gitResult(repo, ['config', '--unset', 'include.path']);
+    assert.equal(startsPrograms(repo, opts), false);
+    gitResult(repo, ['config', 'extensions.worktreeConfig', 'true']);
+    gitResult(repo, ['config', '--worktree', 'filter.x.clean', 'cat']);
+    assert.equal(startsPrograms(repo, opts), true);
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('a filter that the user\'s global config holds with the same command is trusted', () => {
+  const { base, repo, marker, global, opts } = filteredRepo();
+  try {
+    const command = markerCommand(marker);
+    setIn(repo, global, 'filter.x.clean', command);
+    assert.equal(startsPrograms(repo, opts), false, 'only the global config names it');
+    gitResult(repo, ['config', 'filter.x.clean', command]);
+    const r = worktreeResult(repo, STATUS, opts);
+    assert.equal(r.ok, true, r.stderr);
+    assert.equal(existsSync(marker), true, 'the trusted filter runs, as in the user\'s own git status');
+    gitResult(repo, ['config', 'filter.x.clean', `${command} other`]);
+    assert.equal(startsPrograms(repo, opts), true, 'another command under the same name');
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('an empty filter command starts nothing and a plain repo is read as before', () => {
+  const { base, repo, opts } = filteredRepo();
+  try {
+    assert.equal(worktreeResult(repo, STATUS, opts).stdout, 'M a.txt');
+    gitResult(repo, ['config', 'filter.x.clean', '']);
+    assert.equal(worktreeResult(repo, STATUS, opts).stdout, 'M a.txt');
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('a config that git cannot read is not trusted', () => {
+  const { base, repo, opts } = filteredRepo();
+  try {
+    writeFileSync(join(repo, '.git', 'config'), '[filter "x"\n');
+    assert.equal(startsPrograms(repo, opts), true);
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('status and diff do not enter submodules, whose own config is not checked', () => {
+  const { base, repo, marker, opts } = filteredRepo();
+  try {
+    const sub = join(repo, 'sub');
+    mkdirSync(sub);
+    gitResult(sub, ['init', '-q']);
+    writeFileSync(join(sub, 's.txt'), 's\n');
+    gitResult(sub, ['add', '--', 's.txt']);
+    gitResult(sub, [...IDENTITY, 'commit', '-q', '-m', 's']);
+    const head = gitResult(sub, ['rev-parse', 'HEAD']).stdout;
+    gitResult(repo, ['update-index', '--add', '--cacheinfo', `160000,${head},sub`]);
+    writeFileSync(join(sub, '.git', 'info', 'attributes'), '* filter=x\n');
+    writeFileSync(join(sub, 's.txt'), 't\n');
+    gitResult(sub, ['config', 'filter.x.clean', markerCommand(marker)]);
+    // The repo's own setting must not turn the look into the submodule back on.
+    gitResult(repo, ['config', 'submodule.sub.ignore', 'none']);
+    for (const args of [STATUS, ['diff', '--name-only']]) {
+      const r = worktreeResult(repo, args, opts);
+      assert.equal(r.ok, true, r.stderr);
+      assert.equal(existsSync(marker), false, `git ${args.join(' ')} ran the filter of the submodule`);
+    }
+    gitResult(repo, STATUS, opts);
+    assert.equal(existsSync(marker), true, 'control: a plain status does run it');
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
 });
