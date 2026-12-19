@@ -1,6 +1,6 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { cleanup, commitAll, gitIn, ownFilter, tempDir, write } from '../helpers/cli.mjs';
 import { runHook } from '../helpers/hooks.mjs';
@@ -222,7 +222,7 @@ test('a command that creates or restores files before the commit is denied, the 
     'git stash pop && git commit -am x',
     'git mv .env.example .env && git commit -am x',
   ]) {
-    assert.match(assertDeny(commit(command, { cwd: app })), /Run the commit as its own command/, command);
+    assert.match(assertDeny(commit(command, { cwd: app })), /may create files that were not checked/, command);
   }
   // Controls: add and commit alone pass in the clean repo, and are denied once .env is on disk.
   assertSilent(commit('git add . && git commit -m x', { cwd: app }));
@@ -344,4 +344,61 @@ test('allows the commit when the global git config holds the same filter command
   gitIn(app, 'config', '--file', global, 'filter.x.clean', gitIn(app, 'config', 'filter.x.clean').trim());
   assertSilent(commit('git commit -am x', { cwd: app, env: { GIT_CONFIG_GLOBAL: global } }));
   assert.equal(existsSync(marker), true, 'the trusted filter runs');
+});
+
+test('denies a commit whose message runs a command that may write files', () => {
+  const { app } = staged({ 'a.js': 'const a = 1;\n' });
+  for (const command of [
+    'git commit -am "$(sh mk.sh)"',
+    'git commit -am `sh mk.sh`',
+    'git commit -a -F <(sh mk.sh)',
+    'git commit -am "${ sh mk.sh; }"',
+    'git commit -a -F - <<EOF\n$(sh mk.sh)\nEOF',
+    "git commit -am '\"$(cat <<'EOF'\n$(sh mk.sh)\nEOF\n)\"'",
+    "git commit -m \"it's\" -m \"$(sh mk.sh)\" -m \"it's\"",
+    "git commit -am \"$(cat <<'EOF'\nx\nEOF\nsh mk.sh)\"",
+  ]) {
+    assert.match(assertDeny(commit(command, { cwd: app })), /may create files/, command);
+  }
+  for (const command of ['git commit -am (sh mk.ps1)', 'git commit -am "$(sh mk.ps1)"', "git commit -am \"a @'\n$(sh mk.ps1)\n'@\""]) {
+    assert.match(assertDeny(commit(command, { cwd: app, tool: 'PowerShell' })), /may create files/, command);
+  }
+});
+
+test('allows literal message text that only looks like a command', () => {
+  const { app } = staged({ 'a.js': 'const a = 1;\n' });
+  for (const command of [
+    "git commit -m \"$(cat <<'EOF'\nfix: run `x` and $(y)\n\nit's fine\nEOF\n)\"",
+    "git commit -m 'title' -m \"$(cat <<'EOF'\nbody with `x`\nEOF\n)\" && echo $(date)",
+    "git commit -F - <<'EOF'\nfix: `x`\nEOF",
+    "git commit -m 'fix: `x` and $(y)'",
+    'git commit -m "costs $HOME"',
+  ]) assertSilent(commit(command, { cwd: app }));
+  for (const command of ["git commit -m @'\nfix(x): `y` $(z)\n'@", "git commit -m 'fix(x): y'", 'git commit -m "a`nb"']) {
+    assertSilent(commit(command, { cwd: app, tool: 'PowerShell' }));
+  }
+});
+
+test('names the real reason when another command runs before the commit', () => {
+  const { app } = staged({ 'a.js': 'const a = 1;\n' });
+  for (const command of ['npm test && git commit -m x', "npm test && git commit -m \"$(cat <<'EOF'\nx\nEOF\n)\""]) {
+    const text = assertDeny(commit(command, { cwd: app }));
+    assert.match(text, /may create files/);
+    assert.doesNotMatch(text, /which repo/);
+  }
+});
+
+test('explains a commit that a partial clone cannot show', () => {
+  const { app } = staged({ 'a.js': 'const a = 1;\n' });
+  commitAll(app);
+  const blob = gitIn(app, 'rev-parse', 'HEAD:a.js').trim();
+  write(app, { 'a.js': 'const a = 2;\n' });
+  gitIn(app, 'add', '-A');
+  gitIn(app, 'config', 'extensions.partialClone', 'origin');
+  gitIn(app, 'config', 'remote.origin.promisor', 'true');
+  gitIn(app, 'config', 'remote.origin.url', join(app, 'nowhere'));
+  rmSync(join(app, '.git', 'objects', blob.slice(0, 2), blob.slice(2)), { force: true });
+  const text = assertDeny(commit('git commit -m x', { cwd: app }));
+  assert.match(text, /could not be read/);
+  assert.match(text, /partial clone.*git diff --cached/);
 });

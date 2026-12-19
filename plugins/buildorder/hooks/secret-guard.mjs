@@ -25,7 +25,13 @@ const DIFF = ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--no-rela
 const MAX_UNTRACKED_BYTES = 32 * 1024 * 1024;
 const UNTRACKED_NOTE = ' (untracked, git add may pick it up)';
 
-const unreadable = () => ({ deny: 'buildorder: the staged changes could not be read, so this commit was blocked. Try again.' });
+// lib/git.mjs lets git fetch nothing, so in a partial clone an old file version may be missing.
+const unreadable = ({ stderr }) => ({
+  deny: 'buildorder: the staged changes could not be read, so this commit was blocked. ' +
+    (/lazy fetching|promisor/i.test(stderr)
+      ? 'This is a partial clone and old file versions are missing: run git diff --cached and git diff once to fetch them, then commit.'
+      : 'Try again.'),
+});
 // The hook runs before the permission prompt, so it must not start the program. Trusting it is the user's call.
 const untrustedConfig = () => ({
   deny: `buildorder: ${UNTRUSTED}, so the changes were not checked for secrets and this commit was blocked. ` +
@@ -128,7 +134,7 @@ export default function secretGuard(input, { startPath, startUnclear, startHint,
 
   for (const scope of passes) {
     const nameRes = gitResult(startPath, [...BASE, ...DIFF, ...scope, '--name-only', '-z']);
-    if (!nameRes.ok) return unreadable();
+    if (!nameRes.ok) return unreadable(nameRes);
     for (const name of names(nameRes.stdout)) {
       if (isSecretFile(name) && !seenFiles.has(name)) {
         seenFiles.add(name);
@@ -136,7 +142,7 @@ export default function secretGuard(input, { startPath, startUnclear, startHint,
       }
     }
     const diffRes = gitResult(startPath, [...BASE, ...DIFF, '--text', ...scope]);
-    if (!diffRes.ok) return unreadable();
+    if (!diffRes.ok) return unreadable(diffRes);
     for (const { file, line, text } of addedLines(diffRes.stdout)) {
       const hit = scanLine(text.replaceAll('\0', '')); // UTF-16 text has NUL bytes between characters
       if (hit) findings.push(`${file}:${line} ${hit.label} ${hit.masked}`);
