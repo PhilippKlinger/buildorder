@@ -525,6 +525,9 @@ test('denies commands beside the commit that quotes, escapes or the shell syntax
     'git commit -am x | Select-Object \u201c; $(./mk.ps1)\u201d',
     'git commit -am x\n| ForEach-Object -Begin { ./mk.ps1 }',
     'git commit -am x # note\r\n\r\n  | ForEach-Object -Begin { ./mk.ps1 }',
+    'git commit -am x # a && b\n| ForEach-Object -Begin { ./mk.ps1 }',
+    'git commit -am x\n<# note #> # more\n| ForEach-Object -Begin { ./mk.ps1 }',
+    'git commit -am x && echo a <# c #>& ./mk.ps1',
     "git commit -a --% -m 'a | ./mk.ps1 #'",
     'git commit -a --% -m x',
   ]);
@@ -542,6 +545,12 @@ test('allows everyday commands after the commit', () => {
     'git commit -m x 2>&1 | Select-Object -Last 3',
     'git commit -m x\n./next.ps1',
     'git commit -m x\n& ./next.ps1',
+    "git commit -m x\nWrite-Output @'\n| Check | Result |\n'@",
+    'git commit -m x\nGet-ChildItem\n  | Select-Object -First 3',
+    'git commit -m x; Get-ChildItem\n  | Select-Object -First 3',
+    'git commit -m x\n  | Select-Object -Last 3',
+    "git commit -m x # don't wait\n./next.ps1",
+    'git commit -m x && echo done 2>&1',
   ]) assertSilent(commit(command, { cwd: app, tool: 'PowerShell' }));
 });
 

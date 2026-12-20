@@ -94,7 +94,7 @@ const FORCE_FLAG = /^(?:-[A-Za-z]*f[A-Za-z]*|--f(?:o(?:r(?:ce?)?)?)?)$/;
 const UNCLEAR_HINT =
   'buildorder: cannot tell which repo this git commit goes to, so it was blocked. ' +
   'Run the commit as its own command: git -C <path> commit -m <message>. ' +
-  'If the message or a path mentions git, commit, ci or cd, write the message to a file at a path without these words ' +
+  'If the message or a path mentions git, commit, ci or a folder command such as cd, write the message to a file at a path without these words ' +
   'and run git -C <path> commit -F <file>.';
 // For a commit whose target is clear, but a command before it or inside its message may write files.
 const BEFORE_HINT =
@@ -264,6 +264,7 @@ const NL = String.raw`(?:\r\n|\n|\r)`;
 const POWERSHELL_FORMS = [
   /[ \t]+(?:`\r?\n[ \t]*)*/y,
   part(`[12*]?${REDIRECT}`), // no &>: & ends the command there
+  /#[^\r\n]*/y, // a comment up to the end of the line
   part(String.raw`(?!--%${END})(?:${WORD}|\\|\$(?:env:)?\w+(?![\w({\[]))+(?<!,)${END}`),
   part(String.raw`'(?:[^'\u2018-\u201b]|'')*'${END}`),
   part(String.raw`"(?:[^"$${'`'}\u201c-\u201e]|""|${'`'}[^\r\n]|\$(?!\())*"${END}`),
@@ -274,9 +275,9 @@ const POWERSHELL_FORMS = [
 const PIPE = /\|[ \t]*(?:tail|head|cat|select-object|out-null|out-string)(?![^ \t;&|\r\n])[^\r\n;&|`$()<>{}\\,'"\u2018-\u201e]*(?=$|;|\r?\n|&&|\|\|)/iy;
 
 // After && or || a single & moves all of it aside; 2>&1 and bash's &> do not.
-const ASIDE = { bash: /(?<![&>])&(?![&>])/, powershell: /(?<![&>])&(?!&)/ };
-// PowerShell 7 goes on with the pipeline when a later line starts with |, also after a comment.
-const PIPE_LINE = /(?:[\r\n]|#>)[^\S\r\n]*\|/;
+const ASIDE = { bash: /(?<![&>])&(?![&>])/, powershell: /(?<!&|[\d*]>)&(?!&)/ };
+// PowerShell 7 goes on with the pipeline when only blanks and comments stand between the line break and a |.
+const NEXT_PIPE = /(?:\s|#[^\r\n]*(?=[\r\n])|<#(?:(?!#>)[^])*#>)*(?=\|)/y;
 
 /** Whether the text after the commit word may run a command before or beside the commit. */
 function tailRunsCommand(tail, powershell) {
@@ -284,7 +285,11 @@ function tailRunsCommand(tail, powershell) {
   let i = 0;
   while (i < tail.length) {
     // After a line break or ; the commit is over, after && or || too, unless a later & moves all of it aside.
-    if (powershell ? /[;\r\n]/.test(tail[i]) : /^(?:;|\r?\n)/.test(tail.slice(i, i + 2))) return powershell && PIPE_LINE.test(tail.slice(i));
+    if (powershell ? /[;\r\n]/.test(tail[i]) : /^(?:;|\r?\n)/.test(tail.slice(i, i + 2))) {
+      NEXT_PIPE.lastIndex = i;
+      if (!powershell || tail[i] === ';' || !NEXT_PIPE.test(tail)) return false;
+      i = NEXT_PIPE.lastIndex;
+    }
     if (tail.startsWith('&&', i) || tail.startsWith('||', i)) {
       // An escaped character is text: \>& is no redirect and \&& no second &&.
       const rest = tail.slice(i).replace(powershell ? /`[^]/g : /\\[^]/g, '_');
