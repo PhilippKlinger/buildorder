@@ -46,17 +46,17 @@ flowchart LR
 
 - Claude Code
 - Node.js 22 or newer
-- git
+- git 2.26 or newer
 - `gh` (optional)
 
 ## Installation
 
 ```text
-/plugin marketplace add PhilippKlinger/buildorder#v1.3.2
+/plugin marketplace add PhilippKlinger/buildorder#v1.3.3
 /plugin install buildorder@buildorder
 ```
 
-`#v1.3.2` pins the marketplace to that release tag; without it, the marketplace follows `main`.
+`#v1.3.3` pins the marketplace to that release tag; without it, the marketplace follows `main`.
 Install the plugin at user scope (the default of `claude plugin install`). To turn it off for one project,
 disable it there with `/plugin` (project scope).
 
@@ -216,7 +216,11 @@ Known limits:
 
 - The `if: Bash(git *)` filter does not see `/usr/bin/git`, `git.exe` or `sh -c`.
 - The text after `commit` must have a known form: words, quoted strings, a heredoc or a PowerShell here-string, then
-  at most `| tail`, `| head` or similar. Anything else is denied; `git commit -F <file>` always works.
+  redirects such as `2>&1` or `< file` and at most one `| tail`, `| head` or similar without quotes. Other forms are
+  denied. `git commit -F <file>` works with a plain or quoted path that does not contain the word `git`, `commit` or
+  `ci` or a folder command such as `cd`.
+- The switches for git in repos you did not write cover Buildorder's own calls. When a skill has Claude run `git status`
+  or `git diff` (`review`, `secure`, `deploy-gate`), git follows the repo's config; only filter commands are checked before.
 - Shell aliases, git aliases and disguised commands are not recognised.
 - Only `commit` is scanned, not `merge`, `cherry-pick` or `am`, nor tools that commit without the word `git`.
 - A secret assigned without quotes (`DB_PASSWORD=value`) is not found, and a value that contains a placeholder
