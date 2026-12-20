@@ -26,7 +26,7 @@ interfaces may change.
 ### Changed
 
 - `handoff` asks before it writes each doc file.
-- `npm test && git commit` and similar chains have to be split into two commands. If the text after `commit` is denied, use `git commit -F <file>` with a path that does not contain the word `git`, `commit`, `ci` or `cd`.
+- `npm test && git commit` and similar chains have to be split into two commands. If the text after `commit` is denied, use `git commit -F <file>` with a path that does not contain the word `git`, `commit` or `ci` or a folder command such as `cd`.
 - Changes inside submodules are not reported.
 - Needs git 2.26 or newer: with an older git, changes are not read and the secret guard denies every commit.
 - Repos with their own filter config (git-crypt, `git lfs install --local`) need the same entries in your global git config.

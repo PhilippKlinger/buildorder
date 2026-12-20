@@ -216,8 +216,9 @@ Known limits:
 
 - The `if: Bash(git *)` filter does not see `/usr/bin/git`, `git.exe` or `sh -c`.
 - The text after `commit` must have a known form: words, quoted strings, a heredoc or a PowerShell here-string, then
-  at most one `| tail`, `| head` or similar without quotes. Other forms are denied. `git commit -F <file>` works with a
-  plain or quoted path that does not contain the word `git`, `commit`, `ci` or `cd`.
+  redirects such as `2>&1` or `< file` and at most one `| tail`, `| head` or similar without quotes. Other forms are
+  denied. `git commit -F <file>` works with a plain or quoted path that does not contain the word `git`, `commit` or
+  `ci` or a folder command such as `cd`.
 - The switches for git in repos you did not write cover Buildorder's own calls. When a skill has Claude run `git status`
   or `git diff` (`review`, `secure`, `deploy-gate`), git follows the repo's config; only filter commands are checked before.
 - Shell aliases, git aliases and disguised commands are not recognised.
