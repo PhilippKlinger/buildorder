@@ -5,6 +5,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project follows [Semantic Versioning](https://semver.org/). Versions below 1.0.0 are pre-releases;
 interfaces may change.
 
+## [1.3.3] - 2026-12-20
+
+### Security
+
+- Git calls in repos you did not write: git is started by its absolute path from PATH, never from the inspected folder, and a repo's own `core.fsmonitor`, signature program, `post-index-change` hook (through `diff`) and promisor remote (git 2.45 or newer) no longer run.
+- A repo whose own config sets a filter command that your global git config does not hold with the same value is not read: `status` and `detect` report it, `nest` refuses, `github-plan` skips the push and the secret guard denies the commit. `review`, `secure`, `assess` and `deploy-gate` run no `git status` or `git diff` there.
+- Secret guard: a commit is denied with a hint when another command runs before it, beside it or inside its message, because that command may create files the scan cannot see yet.
+- `handoff` and `kickoff` no longer pre-approve file writes.
+- React and Angular starters: `vite` 8.3.8 (GHSA-p4f5-76q4-ffq7), `cross-spawn` 7.1.2 (GHSA-w3gc-668g-rf8f) and `minimatch` 11.0.10 (GHSA-3924-r96c-gp9w).
+- Angular starter: `semver` 7.8.6 (GHSA-rfgr-cjwv-66j6) and `css-what` 8.1.0 (GHSA-4x64-245j-54h4, GHSA-9j36-46c5-8qff, GHSA-2xp8-p559-r942).
+- Django starter: Django 5.2.20 (seven advisories, among them GHSA-c7wh-8726-4mmj and GHSA-fh3p-824r-m74q).
+- Go stack: Go 1.27.5 (GO-2026-7052).
+
+### Fixed
+
+- `standard --apply` records the deploy target in `workspace.json`, and later runs without `--deploy` keep it. Before, the generated `Dockerfile` turned every later run into a container deploy.
+- A failed `git status` is reported as unknown, not as clean.
+
+### Changed
+
+- `handoff` asks before it writes each doc file.
+- `npm test && git commit` and similar chains have to be split into two commands. If the text after `commit` is denied, `git commit -F <file>` always works.
+- Changes inside submodules are not reported.
+- Repos with their own filter config (git-crypt, `git lfs install --local`) need the same entries in your global git config.
+- Workspaces set up before this release record the deploy target on the next `standard <repo> --deploy <target> --apply`.
+- Generated pipelines pin newer actions: setup-node 7.2.0, CodeQL 4.39.5 and sbom-action 0.24.4. The Django and Python Dockerfiles use a refreshed Python 3.14.10 base image.
+
 ## [1.3.2] - 2026-12-04
 
 ### Security
@@ -192,6 +219,7 @@ First pre-release.
   handoff reminder on stop.
 - Skills: `/buildorder:init`, `kickoff`, `handoff`, `assess`, `review` and `secure`.
 
+[1.3.3]: https://github.com/PhilippKlinger/buildorder/releases/tag/v1.3.3
 [1.3.2]: https://github.com/PhilippKlinger/buildorder/releases/tag/v1.3.2
 [1.3.1]: https://github.com/PhilippKlinger/buildorder/releases/tag/v1.3.1
 [1.3.0]: https://github.com/PhilippKlinger/buildorder/releases/tag/v1.3.0
