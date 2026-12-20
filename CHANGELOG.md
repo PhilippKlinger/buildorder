@@ -9,7 +9,7 @@ interfaces may change.
 
 ### Security
 
-- Git calls in repos you did not write: git is started by its absolute path from PATH, never from the inspected folder, and a repo's own `core.fsmonitor`, signature program, `post-index-change` hook (through `diff`) and promisor remote (git 2.45 or newer) no longer run.
+- Buildorder's own git calls in repos you did not write: git is started by its absolute path from PATH, never from the inspected folder, and a repo's own `core.fsmonitor`, signature program, `post-index-change` hook (through `diff`) and promisor remote (git 2.45 or newer) no longer run.
 - A repo whose own config sets a filter command that your global git config does not hold with the same value is not read: `status` and `detect` report it, `nest` refuses, `github-plan` skips the push and the secret guard denies the commit. `review`, `secure`, `assess` and `deploy-gate` run no `git status` or `git diff` there.
 - Secret guard: a commit is denied with a hint when another command runs before it, beside it or inside its message, because that command may create files the scan cannot see yet.
 - `handoff` and `kickoff` no longer pre-approve file writes.
@@ -26,8 +26,9 @@ interfaces may change.
 ### Changed
 
 - `handoff` asks before it writes each doc file.
-- `npm test && git commit` and similar chains have to be split into two commands. If the text after `commit` is denied, `git commit -F <file>` always works.
+- `npm test && git commit` and similar chains have to be split into two commands. If the text after `commit` is denied, use `git commit -F <file>` with a path that does not contain the word `git`, `commit`, `ci` or `cd`.
 - Changes inside submodules are not reported.
+- Needs git 2.26 or newer: with an older git, changes are not read and the secret guard denies every commit.
 - Repos with their own filter config (git-crypt, `git lfs install --local`) need the same entries in your global git config.
 - Workspaces set up before this release record the deploy target on the next `standard <repo> --deploy <target> --apply`.
 - Generated pipelines pin newer actions: setup-node 7.2.0, CodeQL 4.39.5 and sbom-action 0.24.4. The Django and Python Dockerfiles use a refreshed Python 3.14.10 base image.
