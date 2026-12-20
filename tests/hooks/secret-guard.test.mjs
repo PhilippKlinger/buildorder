@@ -503,3 +503,51 @@ test('a committed binary secret file counts only when its content changed', () =
   write(app, { 'd.p12': 'a\0c\n' });
   assert.match(assertDeny(commit('git commit -am x', { cwd: app })), /d\.p12 is a secret file/);
 });
+
+test('denies commands beside the commit that quotes, escapes or the shell syntax hide', () => {
+  const { app } = staged({ 'a.js': 'const a = 1;\n' });
+  const passed = (tool, commands) => commands.filter((command) =>
+    !/may create files/.test(commit(command, { cwd: app, tool }).json?.hookSpecificOutput?.permissionDecisionReason ?? ''));
+  const bash = passed('Bash', [
+    'git commit -am x | tail "; $(sh mk.sh)"',
+    'git commit -am x | cat "a\n$(sh mk.sh)"',
+    'git commit -am x && echo \\>& sh mk.sh',
+    'git commit -am x && echo a\\&& sh mk.sh',
+    'git commit -am x && echo >\\a& sh mk.sh',
+    "git commit -am \"$(cat <<'EOF'\nx\nEOF)\n$(sh mk.sh)\nEOF\n)\"",
+    'git commit -am "$(cat <<EOF\nx\nEOF) ; sh mk.sh\nEOF\n)"',
+    "git commit -am \"$(cat <<'EOF'\nx\nEOF a)\n$(sh mk.sh)\nEOF\n)\"",
+  ]);
+  const powershell = passed('PowerShell', [
+    'git commit -am x &>$null ./mk.ps1',
+    'git commit -am x && echo a &>$null ./mk.ps1',
+    'git commit -am x | Select-Object "; $(./mk.ps1)"',
+    'git commit -am x | Select-Object \u201c; $(./mk.ps1)\u201d',
+    'git commit -am x\n| ForEach-Object -Begin { ./mk.ps1 }',
+    'git commit -am x # note\r\n\r\n  | ForEach-Object -Begin { ./mk.ps1 }',
+    "git commit -a --% -m 'a | ./mk.ps1 #'",
+    'git commit -a --% -m x',
+  ]);
+  assert.deepEqual({ bash, powershell }, { bash: [], powershell: [] });
+});
+
+test('allows everyday commands after the commit', () => {
+  const { app } = staged({ 'a.js': 'const a = 1;\n' });
+  for (const command of [
+    'git commit -m x && echo done 2>&1',
+    'git commit -m x | tail -3 && echo a\\ b',
+    "git commit -m \"$(cat <<'EOF'\nfix: x\n\nAn EOF marker (like this) stays text\nEOF\n)\"",
+  ]) assertSilent(commit(command, { cwd: app }));
+  for (const command of [
+    'git commit -m x 2>&1 | Select-Object -Last 3',
+    'git commit -m x\n./next.ps1',
+    'git commit -m x\n& ./next.ps1',
+  ]) assertSilent(commit(command, { cwd: app, tool: 'PowerShell' }));
+});
+
+test('the hint for -F names the words a path must not contain', () => {
+  const { app } = staged({ 'a.js': 'const a = 1;\n' });
+  assert.match(assertDeny(commit('git commit -F .\\commit-msg.txt', { cwd: app, tool: 'PowerShell' })), /path without these words/);
+  assertSilent(commit("git commit -F '.\\msg (1).txt'", { cwd: app, tool: 'PowerShell' }));
+  assertSilent(commit("git commit -F 'my msg.txt'", { cwd: app }));
+});

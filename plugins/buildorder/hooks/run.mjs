@@ -94,12 +94,13 @@ const FORCE_FLAG = /^(?:-[A-Za-z]*f[A-Za-z]*|--f(?:o(?:r(?:ce?)?)?)?)$/;
 const UNCLEAR_HINT =
   'buildorder: cannot tell which repo this git commit goes to, so it was blocked. ' +
   'Run the commit as its own command: git -C <path> commit -m <message>. ' +
-  'If the message mentions git, commit, ci or cd, write it to a file and run git -C <path> commit -F <file>.';
+  'If the message or a path mentions git, commit, ci or cd, write the message to a file at a path without these words ' +
+  'and run git -C <path> commit -F <file>.';
 // For a commit whose target is clear, but a command before it or inside its message may write files.
 const BEFORE_HINT =
   'buildorder: a command before this commit, beside it or inside its message may create files that were not checked ' +
   'for secrets, so it was blocked. Run that command on its own first, then git -C <path> commit -m <message>. ' +
-  'If the message only looks like a command, write it to a file and run git -C <path> commit -F <file>.';
+  'If the message only looks like a command, write it to a file and run git -C <path> commit -F <file>, with a plain or quoted path.';
 // Global git options that do not change which repo git works in.
 const NEUTRAL = new Set([
   '-p', '--paginate', '-P', '--no-pager', '--no-optional-locks', '--no-replace-objects',
@@ -123,6 +124,7 @@ function lex(command, powershell, untilCommit = false) {
       list.push({ sep: m[1].trim() === '' ? '\n' : m[1] });
       continue;
     }
+    if (powershell && m[2] === '--%') return null; // the rest is verbatim, quotes end nothing there
     const word = m[2] ?? m[3] ?? m[4];
     if (word === undefined) continue; // blanks
     // PowerShell ends a quoted word at a typographic quote too.
@@ -242,17 +244,18 @@ function grammarTargets(commands, cwd) {
 const END = String.raw`(?![^ \t;&|\r\n])`;
 const WORD = String.raw`[\p{L}\p{N}_./:=@%+,*?~^#!-]`;
 const part = (source) => new RegExp(source, 'uy');
-const REDIRECT = part(String.raw`(?:[12*]?|&)>(?:&[12]|>?[ \t]*\/dev\/null|[ \t]*\$null)${END}`);
+const REDIRECT = String.raw`>(?:&[12]|>?[ \t]*\/dev\/null|[ \t]*\$null)${END}`;
 const BASH_FORMS = [
   /[ \t]+(?:\\\n[ \t]*)*/y, // blanks, also with a line continuation
-  REDIRECT,
+  part(`(?:[12]?|&)${REDIRECT}`),
   // Words and strings, also glued: 'it'\''s'. In "..." a $ may name a variable, but not start $( ${x:- or $[.
   part(String.raw`(?:${WORD}|\$\w+(?![\w({\[])|'[^']*'|\\[^\r\n]|\$'(?:[^'\\]|\\[^\r\n])*'|"(?:[^"\\$${'`'}]|\\[^\r\n]|\$\{\w+\}|\$(?![({\[\\]))*")+${END}`),
   // "$(cat <<'EOF' ... EOF )" and <<'EOF' ... EOF: nothing expands, and the first EOF line is the end.
-  part(String.raw`"\$\(cat <<[ \t]*(['"])(\w+)\1\n(?:(?!\2\n)[^\r\n]*\n)*\2\n[ \t]*\)"${END}`),
+  // Inside $( ) bash also ends the text at a line that starts with EOF and holds a ).
+  part(String.raw`"\$\(cat <<[ \t]*(['"])(\w+)\1\n(?:(?!\2(?:\n|[^\r\n]*\)))[^\r\n]*\n)*\2\n[ \t]*\)"${END}`),
   part(String.raw`<<[ \t]*(['"])(\w+)\1\n(?:(?!\2(?:\n|$))[^\r\n]*\n)*\2(?=\n|$)`),
   // The same with a bare EOF, as long as the text holds nothing that expands.
-  part(String.raw`"\$\(cat <<[ \t]*(\w+)\n(?:(?!\1\n)[^\r\n$\\${'`'}]*\n)*\1\n[ \t]*\)"${END}`),
+  part(String.raw`"\$\(cat <<[ \t]*(\w+)\n(?:(?!\1(?:\n|[^\r\n]*\)))[^\r\n$\\${'`'}]*\n)*\1\n[ \t]*\)"${END}`),
   part(String.raw`<<[ \t]*(\w+)\n(?:(?!\1(?:\n|$))[^\r\n$\\${'`'}]*\n)*\1(?=\n|$)`),
   part(String.raw`<[ \t]*${WORD}+${END}`), // < msg.txt
 ];
@@ -260,15 +263,20 @@ const BASH_FORMS = [
 const NL = String.raw`(?:\r\n|\n|\r)`;
 const POWERSHELL_FORMS = [
   /[ \t]+(?:`\r?\n[ \t]*)*/y,
-  REDIRECT,
-  part(String.raw`(?:${WORD}|\\|\$(?:env:)?\w+(?![\w({\[]))+(?<!,)${END}`),
+  part(`[12*]?${REDIRECT}`), // no &>: & ends the command there
+  part(String.raw`(?!--%${END})(?:${WORD}|\\|\$(?:env:)?\w+(?![\w({\[]))+(?<!,)${END}`),
   part(String.raw`'(?:[^'\u2018-\u201b]|'')*'${END}`),
   part(String.raw`"(?:[^"$${'`'}\u201c-\u201e]|""|${'`'}[^\r\n]|\$(?!\())*"${END}`),
   part(String.raw`@'[ \t]*${NL}(?:(?!['\u2018-\u201b]@)[^\r\n]*${NL})*'@${END}`),
   part(String.raw`@"[ \t]*${NL}(?:(?!["\u201c-\u201e]@)(?:[^\r\n$${'`'}]|${'`'}[^\r\n]|\$(?!\())*${NL})*"@${END}`),
 ];
-// What may read the output of the commit while it runs.
-const PIPE = /\|[ \t]*(?:tail|head|cat|select-object|out-null|out-string)(?![^ \t;&|\r\n])[^\r\n;&|`$()<>{}\\,]*(?=$|;|\r?\n|&&|\|\|)/iy;
+// What may read the output of the commit while it runs. No quotes: a separator inside them ends nothing.
+const PIPE = /\|[ \t]*(?:tail|head|cat|select-object|out-null|out-string)(?![^ \t;&|\r\n])[^\r\n;&|`$()<>{}\\,'"\u2018-\u201e]*(?=$|;|\r?\n|&&|\|\|)/iy;
+
+// After && or || a single & moves all of it aside; 2>&1 and bash's &> do not.
+const ASIDE = { bash: /(?<![&>])&(?![&>])/, powershell: /(?<![&>])&(?!&)/ };
+// PowerShell 7 goes on with the pipeline when a later line starts with |, also after a comment.
+const PIPE_LINE = /(?:[\r\n]|#>)[^\S\r\n]*\|/;
 
 /** Whether the text after the commit word may run a command before or beside the commit. */
 function tailRunsCommand(tail, powershell) {
@@ -276,8 +284,12 @@ function tailRunsCommand(tail, powershell) {
   let i = 0;
   while (i < tail.length) {
     // After a line break or ; the commit is over, after && or || too, unless a later & moves all of it aside.
-    if ((powershell ? /[;\r\n]/y : /;|\r?\n/y).test(tail.slice(i))) return false;
-    if (tail.startsWith('&&', i) || tail.startsWith('||', i)) return /(?<![&>])&(?![&>])/.test(tail.slice(i));
+    if (powershell ? /[;\r\n]/.test(tail[i]) : /^(?:;|\r?\n)/.test(tail.slice(i, i + 2))) return powershell && PIPE_LINE.test(tail.slice(i));
+    if (tail.startsWith('&&', i) || tail.startsWith('||', i)) {
+      // An escaped character is text: \>& is no redirect and \&& no second &&.
+      const rest = tail.slice(i).replace(powershell ? /`[^]/g : /\\[^]/g, '_');
+      return ASIDE[powershell ? 'powershell' : 'bash'].test(rest);
+    }
     const form = forms.find((re) => {
       re.lastIndex = i;
       return re.test(tail);
