@@ -119,14 +119,21 @@ function settingsCommands(slug, { ciOk, visibility }) {
 
 const createCommand = (slug, visibility, path) => ['gh', 'repo', 'create', slug, `--${visibility}`, '--source', path, '--remote', 'origin'];
 const pushCommand = (path) => ['git', '-C', path, 'push', '-u', 'origin', 'main'];
-// A single quote cannot be written the same way for bash and PowerShell; PowerShell also ends a string at U+2018 to U+201B.
-const QUOTE = /['\u2018-\u201b]/;
-/**
- * A command as one shell line: arguments with brackets, blanks or other special characters get single quotes, which keep
- * `$` and backticks literal in bash and PowerShell. Null when an argument holds a single quote itself.
- */
-const shellLine = (cmd) => (cmd.some((a) => QUOTE.test(a)) ? null
-  : cmd.map((a) => (/^[\w./=:@%+-]+$/.test(a) ? a : `'${a}'`)).join(' '));
+// What a shell changes inside double quotes (`$`, a backtick, `!` in bash; PowerShell also ends the string at U+201C to
+// U+201E), and inside single quotes (PowerShell ends the string at U+2018 to U+201B; cmd knows no single quotes).
+const DOUBLE_UNSAFE = /[$`"!\\\u201c-\u201e\x00-\x1f]/;
+const SINGLE_UNSAFE = /['\u2018-\u201b"&|<>^\x00-\x1f]/;
+/** One argument for bash, PowerShell and cmd: bare, in double quotes, else in single quotes (not for cmd); null when none is safe. */
+function shellArg(a) {
+  if (/^[\w./=:+-]+$/.test(a)) return a;
+  if (!DOUBLE_UNSAFE.test(a)) return `"${a}"`;
+  return SINGLE_UNSAFE.test(a) ? null : `'${a}'`;
+}
+/** A command as one shell line, or null when an argument cannot be quoted safely. */
+const shellLine = (cmd) => {
+  const args = cmd.map(shellArg);
+  return args.includes(null) ? null : args.join(' ');
+};
 
 function section(repo, tx, stepsMode) {
   const { path, slug, remote, visibility, done, date } = repo;
