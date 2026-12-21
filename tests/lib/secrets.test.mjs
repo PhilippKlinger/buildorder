@@ -72,6 +72,17 @@ test('isSecretFile flags env and key files but not templates', () => {
   assert.equal(isSecretFile('src/main.ts'), false);
 });
 
+test('isSecretFile flags local env variants and credential dotfiles', () => {
+  for (const name of [
+    '.env.production.local', '.env.test', 'app/.env.development.local', '.env.ci', '.envrc', '.npmrc', 'web/.npmrc',
+    '.netrc', '_netrc', 'terraform.tfvars', 'infra/prod.auto.tfvars', 'infra/prod.tfvars.json',
+  ]) assert.equal(isSecretFile(name), true, name);
+  for (const name of [
+    '.env.test.example', '.env.production.sample', 'terraform.tfvars.example', '.nvmrc', 'environment.ts', 'src/env.d.ts',
+    'variables.tf', 'docs/.env-notes.md', 'my.envrc.md',
+  ]) assert.equal(isSecretFile(name), false, name);
+});
+
 test('mask hides short values entirely and keeps the edges of long ones', () => {
   assert.equal(mask('short'), '***');
   assert.equal(mask('abcdefghijkl'), '***');

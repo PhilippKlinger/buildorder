@@ -6,7 +6,8 @@
 #     the variables in `images` (APP_IMAGE by default), e.g. `image: ${APP_IMAGE:?}`
 #   - secrets (environment "production"): SSH_HOST, SSH_PORT, SSH_USER, SSH_PRIVATE_KEY, SSH_KNOWN_HOSTS, DEPLOY_PATH
 #   - variables: DEPLOY_ENABLED=true (switches the deploy job on), READINESS_URLS (newline-separated URLs
-#     checked on the server after the start), REQUIRED_ENV (space-separated names that must be set in .env)
+#     checked on the server after the start), REQUIRED_ENV (space-separated names that must be set in .env);
+#     both are checked before they reach the server: ASCII URLs without quotes, $ or ;, names of letters, digits and _ . -
 # The server keeps its own .env (mode 600, owned by the deploy user); CI never copies secrets.
 name: deployment
 
@@ -122,13 +123,16 @@ jobs:
         run: |
           set -Eeuo pipefail
           SSH_DIR="${RUNNER_TEMP}/deploy-ssh"
+          # The names become part of the command on the server, so nothing but names may pass.
+          NAMES="$(tr -s '[:space:]' ' ' <<< "${REQUIRED_ENV}")"
+          [[ "${NAMES}" =~ ^[A-Za-z0-9_.\ -]*$ ]] || { echo "::error::REQUIRED_ENV must be space-separated variable names (letters, digits and _ . -)."; exit 1; }
           ssh -F "${SSH_DIR}/config" target "set -Eeuo pipefail
             cd '${DEPLOY_PATH}'
             command -v docker > /dev/null && docker info > /dev/null && docker compose version > /dev/null || { echo 'Docker/Compose not usable by the deploy user.' >&2; exit 1; }
             test -f .env || { echo '.env is missing on the server.' >&2; exit 1; }
             test \"\$(stat -c '%u' .env)\" = \"\$(id -u)\" || { echo '.env is not owned by the deploy user.' >&2; exit 1; }
             (( (8#\$(stat -c '%a' .env) & 077) == 0 )) || { echo '.env grants group/other permissions.' >&2; exit 1; }
-            for NAME in ${REQUIRED_ENV}; do grep -Eq \"^\${NAME}=.+\" .env || { echo \"\${NAME} is missing or empty in .env.\" >&2; exit 1; }; done"
+            for NAME in ${NAMES}; do grep -Eq \"^\${NAME}=.+\" .env || { echo \"\${NAME} is missing or empty in .env.\" >&2; exit 1; }; done"
 
       - name: Transfer and validate the compose file
         env:
@@ -161,14 +165,22 @@ jobs:
           set -Eeuo pipefail
           SSH_DIR="${RUNNER_TEMP}/deploy-ssh"
           EXPORTS="$(sed -E '/^\s*$/d; s/^/export /' <<< "${IMAGES}")"
-          URLS="$(tr '\n' ' ' <<< "${READINESS_URLS}")"
+          # The URLs become part of the command on the server: only plain URLs pass, each in single quotes
+          # and never with a leading hyphen, which curl would read as an option.
+          URL_FORMAT='^[[A-Za-z0-9][][A-Za-z0-9._~:/?&=%+,@#!*(){}-]*$'
+          URLS=""
+          while IFS= read -r URL; do
+            [[ -z "${URL}" ]] && continue
+            [[ "${URL}" =~ ${URL_FORMAT} ]] || { echo "::error::READINESS_URLS must be URLs, one per line, without quotes, \$ or ;."; exit 1; }
+            URLS+=" '${URL}'"
+          done <<< "$(tr -s '[:space:]' '\n' <<< "${READINESS_URLS}")"
           ssh -F "${SSH_DIR}/config" target "set -Eeuo pipefail
             cd '${DEPLOY_PATH}'
             ${EXPORTS}
             docker compose -f '${COMPOSE_FILE}' up -d --no-build --remove-orphans
             for ATTEMPT in \$(seq 1 30); do
               READY=true
-              for URL in ${URLS}; do curl --fail --silent --max-time 5 \"\${URL}\" > /dev/null || READY=false; done
+              for URL in ${URLS}; do curl --fail --fail-early --proto '=http,https' --silent --max-time 5 \"\${URL}\" > /dev/null || READY=false; done
               UNHEALTHY=\"\$(docker compose -f '${COMPOSE_FILE}' ps --format '{{.Name}} {{.Health}}' | awk '\$2 != \"\" && \$2 != \"healthy\"')\"
               [[ \"\${READY}\" == true && -z \"\${UNHEALTHY}\" ]] && break
               [[ \"\${ATTEMPT}\" == 30 ]] && { echo 'Services not ready within 60 s.' >&2; docker compose -f '${COMPOSE_FILE}' ps >&2; exit 1; }

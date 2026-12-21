@@ -1,7 +1,8 @@
 // Secret patterns shared by the secret guard (blocks commits) and the inventory,
 // so both always flag the same things. No dependencies.
 
-export const SECRET_FILE = /(^|\/)(\.env(\.(local|dev|development|prod|production|staging))?|id_(rsa|ed25519|ecdsa)|[^/]+\.(pem|key|p12|pfx|jks|keystore))$/i;
+// `.env` and `.env.<name>` (`.env.production.local`, `.env.test`), credential dotfiles, SSH keys, key files, Terraform values.
+export const SECRET_FILE = /(^|\/)(\.env(\.[\w-]+)*|\.(envrc|npmrc|netrc)|_netrc|id_(rsa|ed25519|ecdsa)|[^/]+\.(pem|key|p12|pfx|jks|keystore|tfvars|tfvars\.json))$/i;
 export const TEMPLATE_FILE = /\.(example|template|sample|dist)$/i;
 
 export const PATTERNS = [

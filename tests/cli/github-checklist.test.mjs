@@ -469,3 +469,36 @@ test('github-checklist with --owner still shows create for a repo without origin
   assert.match(md, /Create the repo on GitHub \(it has no GitHub remote yet\)/);
   assert.match(md, /gh repo create acme\/api-service --private/);
 });
+
+/** The checklist of a workspace with the repo folders `path` (named `one`) and `plain`. */
+function checklistFor(path, lang = 'en') {
+  const { root } = multiRepoWorkspace({ registered: true, names: [path, 'plain'], visibility: { [path]: 'private', plain: 'private' } });
+  const file = join(root, '.claude', 'workspace.json');
+  writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), language: { docs: lang } }));
+  assert.equal(cli('github-checklist', root, '--owner', 'acme', '--name', `${path}=one`, '--done', 'plain=create').status, 0);
+  return read(root, 'docs/github-settings.md');
+}
+
+test('github-checklist quotes a folder name so that no shell expands or splits it', () => {
+  // Double quotes work in bash, PowerShell and cmd; only `$`, a backtick and the like need single quotes.
+  for (const [path, quoted] of [
+    ['plain-2', 'plain-2'], ['my app', '"my app"'], ['a & b', '"a & b"'], ["it's", '"it\'s"'], ['@acme', '"@acme"'], ['x%y', '"x%y"'],
+    ['a$(echo pwned) `b`', "'a$(echo pwned) `b`'"], ['wow!', "'wow!'"],
+  ]) {
+    const md = checklistFor(path);
+    assert.ok(md.includes(`gh repo create acme/one --private --source ${quoted} --remote origin`), md);
+    assert.ok(md.includes(`git -C ${quoted} push -u origin main`), md);
+  }
+});
+
+test('github-checklist shows a sentence instead of a command for a folder name no quoting keeps safe', () => {
+  // PowerShell also ends a single-quoted string at the typographic quotes U+2018 to U+201B; cmd knows no single quotes.
+  for (const path of ["it's $(echo pwned)", `it${String.fromCharCode(0x2019)}s $(echo pwned)`, '$(echo pwned) & b']) {
+    for (const lang of ['en', 'de']) {
+      const md = checklistFor(path, lang);
+      assert.doesNotMatch(md, /gh repo create acme\/one|git -C .*echo pwned/);
+      assert.equal(md.split(lang === 'de' ? 'Kein fertiger Befehl' : 'No ready command').length, 3, 'one sentence for create, one for push');
+      assert.ok(md.includes('gh api --method PUT repos/acme/one/vulnerability-alerts'), 'the settings commands do not need the path');
+    }
+  }
+});

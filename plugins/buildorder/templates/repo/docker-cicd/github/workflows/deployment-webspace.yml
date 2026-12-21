@@ -13,7 +13,7 @@
 #   WEBSPACE_PROTOCOL     sftp (default, preferred) or ftps (explicit TLS, certificate verified)
 #   SITE_URL              public URL checked after the upload (status 200 and security headers active)
 #   WEBSPACE_DELETE=true  also remove remote files that are not in the build (default: keep them)
-#   WEBSPACE_KEEP         space-separated globs never touched on the server
+#   WEBSPACE_KEEP         space-separated globs never touched on the server (letters, digits and . _ / @ + , = % ~ ^ - * ? [ ])
 name: deployment-webspace
 
 on:
@@ -166,7 +166,13 @@ jobs:
           # Only the root index.html waits; sub-pages go up with their assets.
           OPTS="--reverse --verbose=1 --parallel=4 --exclude ^index\.html$"
           [[ "${WEBSPACE_DELETE}" == true ]] && OPTS+=" --delete"
-          for GLOB in ${WEBSPACE_KEEP}; do OPTS+=" --exclude-glob ${GLOB}"; done
+          # The globs become part of the lftp script, where ; or ! would start another command.
+          GLOB_FORMAT='^[][A-Za-z0-9._/@+,=%~^*?-]+$'
+          while IFS= read -r GLOB; do
+            [[ -z "${GLOB}" ]] && continue
+            [[ "${GLOB}" =~ ${GLOB_FORMAT} ]] || { echo "::error::WEBSPACE_KEEP must be space-separated globs of letters, digits and . _ / @ + , = % ~ ^ - * ? [ ]."; exit 1; }
+            OPTS+=" --exclude-glob ${GLOB}"
+          done <<< "$(tr -s '[:space:]' '\n' <<< "${WEBSPACE_KEEP}")"
           lftp -c "source ${CRED_DIR}/connect.lftp
             mirror ${OPTS} '${SITE_DIR}' '${WEBSPACE_PATH}'
             put '${SITE_DIR}/index.html' -o '${WEBSPACE_PATH}/index.html'"

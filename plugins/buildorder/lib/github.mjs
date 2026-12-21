@@ -119,8 +119,21 @@ function settingsCommands(slug, { ciOk, visibility }) {
 
 const createCommand = (slug, visibility, path) => ['gh', 'repo', 'create', slug, `--${visibility}`, '--source', path, '--remote', 'origin'];
 const pushCommand = (path) => ['git', '-C', path, 'push', '-u', 'origin', 'main'];
-// A command as one shell line: arguments with brackets or blanks get double quotes.
-const shellLine = (cmd) => cmd.map((a) => (/^[\w./=:@%+-]+$/.test(a) ? a : `"${a}"`)).join(' ');
+// What a shell changes inside double quotes (`$`, a backtick, `!` in bash; cmd still expands `%NAME%`; PowerShell also ends the string at U+201C to
+// U+201E), and inside single quotes (PowerShell ends the string at U+2018 to U+201B; cmd knows no single quotes).
+const DOUBLE_UNSAFE = /[$`"!\\\u201c-\u201e\x00-\x1f]/;
+const SINGLE_UNSAFE = /['\u2018-\u201b"&|<>^\x00-\x1f]/;
+/** One argument for bash, PowerShell and cmd: bare, in double quotes, else in single quotes (not for cmd); null when none is safe. */
+function shellArg(a) {
+  if (/^[\w./=:+-]+$/.test(a)) return a;
+  if (!DOUBLE_UNSAFE.test(a)) return `"${a}"`;
+  return SINGLE_UNSAFE.test(a) ? null : `'${a}'`;
+}
+/** A command as one shell line, or null when an argument cannot be quoted safely. */
+const shellLine = (cmd) => {
+  const args = cmd.map(shellArg);
+  return args.includes(null) ? null : args.join(' ');
+};
 
 function section(repo, tx, stepsMode) {
   const { path, slug, remote, visibility, done, date } = repo;
@@ -128,7 +141,10 @@ function section(repo, tx, stepsMode) {
   if (slug === null) return [`## ${path}`, '', ...lines(tx.nonGithub), ''];
   const cmds = settingsCommands(slug, repo);
   const t = (key) => lines(fill(tx[key], { slug, check: REQUIRED_CHECK, ruleset: RULESET_BODY.name, date }));
-  const block = (cmd) => ['  ```', `  ${shellLine(cmd)}`, '  ```'];
+  const block = (cmd) => {
+    const line = shellLine(cmd);
+    return line === null ? t('noCommand') : ['  ```', `  ${line}`, '  ```'];
+  };
   // A settings command ticked on its own (`settings:<name>`) shows as done; requiring ci-ok later stays open.
   const ticked = (name) => done.has(`settings:${name}`);
   const later = repo.ciOk ? [] : [...t('requireLater'), ...block(cmds.requireLater)];
