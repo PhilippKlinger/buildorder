@@ -5,6 +5,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project follows [Semantic Versioning](https://semver.org/). Versions below 1.0.0 are pre-releases;
 interfaces may change.
 
+## [1.3.4] - 2026-12-21
+
+### Security
+
+- Secret guard: flags `.env.<name>` files such as `.env.production.local` and `.env.test`, `.envrc`, `.npmrc`, `.netrc` and `*.tfvars` by name; templates such as `.env.example` stay allowed.
+- Deploy workflows: the repository variables `REQUIRED_ENV`, `READINESS_URLS` and `WEBSPACE_KEEP` are checked before they become part of a command on the server or of the lftp script; anything outside the documented characters stops the job.
+- `github-checklist`: folder names in the commands are quoted so that bash and PowerShell run nothing inside them; a name that cannot be quoted safely gets a sentence instead of a command.
+- `sync --apply` no longer writes through a doc file that is itself a link; it leaves the link alone and says so.
+
+### Fixed
+
+- Deploy readiness check: every URL of a pattern such as `{8000,8001}` or `[1-3]` has to answer, URLs may contain `&`, and only http and https are used.
+- `REQUIRED_ENV` may list its names on several lines.
+- README: names all third-party actions of the generated pipelines and the network steps of `init`.
+
+### Changed
+
+- An `.npmrc`, `.envrc` or `.env.test` without a secret is denied too; commit such a file yourself outside Claude Code.
+- Repos set up before this release keep their old deploy workflow. To get the checks, copy the two changed steps of `deployment.yml` or the upload step of `deployment-webspace.yml` from this release.
+
 ## [1.3.3] - 2026-12-20
 
 ### Security
@@ -220,6 +240,7 @@ First pre-release.
   handoff reminder on stop.
 - Skills: `/buildorder:init`, `kickoff`, `handoff`, `assess`, `review` and `secure`.
 
+[1.3.4]: https://github.com/PhilippKlinger/buildorder/releases/tag/v1.3.4
 [1.3.3]: https://github.com/PhilippKlinger/buildorder/releases/tag/v1.3.3
 [1.3.2]: https://github.com/PhilippKlinger/buildorder/releases/tag/v1.3.2
 [1.3.1]: https://github.com/PhilippKlinger/buildorder/releases/tag/v1.3.1
