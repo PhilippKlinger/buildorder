@@ -1,6 +1,6 @@
 # Buildorder
 
-A Claude Code plugin that sets up a workspace and engineering standards for your project.
+An open-source Claude Code plugin: project rules for your AI agent, hooks that check its commits, and a CI pipeline for new projects.
 
 [![ci](https://github.com/PhilippKlinger/buildorder/actions/workflows/ci.yml/badge.svg)](https://github.com/PhilippKlinger/buildorder/actions/workflows/ci.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/PhilippKlinger/buildorder/badge)](https://scorecard.dev/viewer/?uri=github.com/PhilippKlinger/buildorder)
@@ -23,6 +23,9 @@ A Claude Code plugin that sets up a workspace and engineering standards for your
 ## Architecture
 
 Your agent writes the code. Buildorder builds the engineering around it.
+
+Skills guide the agent through setup, sessions and reviews. Deterministic work such as repo detection and scaffolding
+runs in a Node.js CLI. Hooks deny commits with detected secrets and writes to protected files before they run.
 
 ```mermaid
 flowchart LR
@@ -178,8 +181,8 @@ actionlint runs from its official release archive, pinned by version and SHA-256
 the generated workflows in the same job. A separate `scorecard.yml` runs OpenSSF Scorecard on pushes to `main`,
 weekly, and publishes the result; it rates the repo and is not part of `ci-ok`.
 
-**Releases.** The release workflow builds the archive from the tagged commit and attaches a build-provenance
-attestation. Verify a downloaded archive with
+**Releases.** Since v1.0.0, the release workflow builds the archive from the tagged commit and attaches a
+build-provenance attestation. Verify a downloaded archive with
 `gh attestation verify buildorder-<tag>.tar.gz --repo PhilippKlinger/buildorder --signer-workflow PhilippKlinger/buildorder/.github/workflows/release.yml`.
 Only the archive attached to the release is attested; GitHub's automatic source archives are not.
 
