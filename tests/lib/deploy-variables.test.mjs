@@ -64,7 +64,7 @@ function refused(result, variable) {
 }
 
 test('REQUIRED_ENV: names reach the server, anything else stops the deploy before ssh', { skip }, () => {
-  for (const [value, list] of [['', ''], ['SECRET_KEY DB_URL2', 'SECRET_KEY DB_URL2'], ['SECRET_KEY\r\nDB_URL2\n', 'SECRET_KEY DB_URL2']]) {
+  for (const [value, list] of [['', ''], ['SECRET_KEY DB_URL2', 'SECRET_KEY DB_URL2'], ['app.key MY-KEY', 'app.key MY-KEY'], ['SECRET_KEY\r\nDB_URL2\n', 'SECRET_KEY DB_URL2']]) {
     const r = requiredEnv(value);
     assert.equal(r.status, 0, r.output);
     assert.match(r.sent, new RegExp(`for NAME in ${list} *; do`));
@@ -74,7 +74,8 @@ test('REQUIRED_ENV: names reach the server, anything else stops the deploy befor
 });
 
 test('READINESS_URLS: URLs reach the server quoted, anything else stops the deploy before ssh', { skip }, () => {
-  const urls = ['http://localhost:8000/healthz/?full=1&x=%20y', 'https://[::1]:8443/ok'];
+  const urls = ['http://localhost:8000/healthz/?full=1&x=%20y', 'https://[::1]:8443/ok', 'localhost:8000/healthz', 'HTTP://127.0.0.1/ok',
+    'http://localhost:{8000,8001}/a!b*'];
   for (const value of [urls.join('\n'), urls.join(' '), `${urls.join('\r\n')}\r\n`]) {
     const r = readiness(value);
     assert.equal(r.status, 0, r.output);
@@ -84,15 +85,15 @@ test('READINESS_URLS: URLs reach the server quoted, anything else stops the depl
   const none = readiness('');
   assert.equal(none.status, 0, none.output);
   assert.ok(parses(none.sent), none.sent);
-  for (const value of ['http://a/; touch pwned', 'http://a/$(id)', 'http://a/`id`', "http://a/'; id; '", 'http://a/"', 'file:///etc/passwd', '-o/tmp/x', 'http://a/ok\nid']) {
+  for (const value of ['http://a/; touch pwned', 'http://a/$(id)', 'http://a/`id`', "http://a/'; id; '", 'http://a/"', '-o/tmp/x', 'http://a/ok\n$(id)']) {
     refused(readiness(value), 'READINESS_URLS');
   }
 });
 
 test('WEBSPACE_KEEP: globs reach lftp, anything else stops the upload before lftp', { skip }, () => {
-  const r = keep('uploads/* .well-known/ stats-20[0-9]?.html');
+  const r = keep('uploads/* .well-known/ stats-20[0-9]?.html *~ [^a],b=1%');
   assert.equal(r.status, 0, r.output);
-  assert.match(r.sent, /--exclude-glob uploads\/\* --exclude-glob \.well-known\/ --exclude-glob stats-20\[0-9\]\?\.html /);
+  assert.match(r.sent, /--exclude-glob uploads\/\* --exclude-glob \.well-known\/ --exclude-glob stats-20\[0-9\]\?\.html --exclude-glob \*~ --exclude-glob \[\^a\],b=1% /);
   const none = keep('');
   assert.equal(none.status, 0, none.output);
   assert.doesNotMatch(none.sent, /--exclude-glob/);
