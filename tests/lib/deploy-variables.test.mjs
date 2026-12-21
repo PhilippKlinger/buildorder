@@ -82,6 +82,8 @@ test('READINESS_URLS: URLs reach the server quoted, anything else stops the depl
     for (const url of urls) assert.ok(r.sent.includes(`'${url}'`), r.sent);
     assert.ok(parses(r.sent), r.sent);
   }
+  // Quoted, `{a,b}` is expanded by curl: without --fail-early it reports only the last target.
+  assert.match(readiness(urls[0]).sent, /curl --fail --fail-early --proto '=http,https' /);
   const none = readiness('');
   assert.equal(none.status, 0, none.output);
   assert.ok(parses(none.sent), none.sent);

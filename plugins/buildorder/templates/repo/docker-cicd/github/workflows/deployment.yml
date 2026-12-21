@@ -180,7 +180,7 @@ jobs:
             docker compose -f '${COMPOSE_FILE}' up -d --no-build --remove-orphans
             for ATTEMPT in \$(seq 1 30); do
               READY=true
-              for URL in ${URLS}; do curl --fail --silent --max-time 5 \"\${URL}\" > /dev/null || READY=false; done
+              for URL in ${URLS}; do curl --fail --fail-early --proto '=http,https' --silent --max-time 5 \"\${URL}\" > /dev/null || READY=false; done
               UNHEALTHY=\"\$(docker compose -f '${COMPOSE_FILE}' ps --format '{{.Name}} {{.Health}}' | awk '\$2 != \"\" && \$2 != \"healthy\"')\"
               [[ \"\${READY}\" == true && -z \"\${UNHEALTHY}\" ]] && break
               [[ \"\${ATTEMPT}\" == 30 ]] && { echo 'Services not ready within 60 s.' >&2; docker compose -f '${COMPOSE_FILE}' ps >&2; exit 1; }
