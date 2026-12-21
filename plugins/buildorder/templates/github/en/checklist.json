@@ -22,6 +22,7 @@
   "verify": "- [ ] Check: `gh api repos/{{slug}}/rulesets` lists the ruleset `{{ruleset}}`.",
   "createDone": "- [x] Repo created on GitHub ({{date}})",
   "createOpen": "- [ ] Create the repo on GitHub (it has no GitHub remote yet)",
+  "noCommand": "  No ready command: the folder name contains a single quote, which no quoting keeps safe in every shell. Rename the folder or write the command yourself.",
   "pushDone": "- [x] `main` pushed ({{date}})",
   "pushOpen": "- [ ] Push `main` to the new repo",
   "settingsDone": "- [x] GitHub settings applied ({{date}})",

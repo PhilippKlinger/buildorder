@@ -2,7 +2,7 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { cleanup, cli, codeRepo, gitIn, tmp } from '../helpers/cli.mjs';
 import { multiRepoWorkspace } from '../helpers/workspace.mjs';
@@ -48,8 +48,8 @@ test('writes the checklist and the ruleset into the workspace, with the repo slu
   const md = read(root, 'docs/github-settings.md');
   assert.match(md, /^## shop app \(`acme\/shop`\)$/m);
   assert.ok(md.includes('gh api --method POST repos/acme/shop/rulesets --input docs/github-ruleset.json'));
-  assert.ok(md.includes('gh api --method PATCH repos/acme/shop -f "security_and_analysis[secret_scanning][status]=enabled"'
-    + ' -f "security_and_analysis[secret_scanning_push_protection][status]=enabled"'));
+  assert.ok(md.includes('gh api --method PATCH repos/acme/shop -f \'security_and_analysis[secret_scanning][status]=enabled\''
+    + ' -f \'security_and_analysis[secret_scanning_push_protection][status]=enabled\''));
   assert.ok(md.includes('gh api --method PUT repos/acme/shop/vulnerability-alerts'));
   assert.match(md, /never creates a repo, pushes or calls the GitHub API/);
   assert.doesNotMatch(md, /OWNER/);
@@ -186,7 +186,7 @@ test('github-checklist without --done is unchanged', () => {
   const { root } = multi();
   assert.equal(cli('github-checklist', root).status, 0);
   const hash = createHash('sha256').update(readFileSync(join(root, 'docs', 'github-settings.md'))).digest('hex');
-  assert.equal(hash, '1e6e83f69bedad4c40bfac98801eb28534568af07d06825d461c461b4efe50d1');
+  assert.equal(hash, '4b8273ddb2ac90a20d2378d8b6d1c8c8c83a210f815ae8667d6575cfa1c7abab');
 });
 
 test('github-checklist --done ticks exactly the named step', () => {
@@ -420,7 +420,7 @@ test('github-checklist without --owner is unchanged', () => {
   const md = read(root, 'docs/github-settings.md');
   assert.match(md, /No GitHub remote yet: after the first push, replace `OWNER\/api`/);
   assert.equal(createHash('sha256').update(readFileSync(join(root, 'docs', 'github-settings.md'))).digest('hex'),
-    '1e6e83f69bedad4c40bfac98801eb28534568af07d06825d461c461b4efe50d1');
+    '4b8273ddb2ac90a20d2378d8b6d1c8c8c83a210f815ae8667d6575cfa1c7abab');
 });
 
 // --- 1.3.1 fix wave: names settled before the checklist, --done keeps them, non-GitHub origins ---
@@ -468,4 +468,33 @@ test('github-checklist with --owner still shows create for a repo without origin
   const md = read(root, 'docs/github-settings.md');
   assert.match(md, /Create the repo on GitHub \(it has no GitHub remote yet\)/);
   assert.match(md, /gh repo create acme\/api-service --private/);
+});
+
+test('github-checklist quotes a folder name so that no shell expands it', () => {
+  const path = 'a$(echo pwned) `b`';
+  const { root } = multiRepoWorkspace({ registered: true, names: [path, 'plain'], visibility: { [path]: 'private', plain: 'private' } });
+  assert.equal(cli('github-checklist', root, '--owner', 'acme', '--name', `${path}=one`, '--done', 'plain=create').status, 0);
+  const md = read(root, 'docs/github-settings.md');
+  assert.ok(md.includes(`gh repo create acme/one --private --source '${path}' --remote origin`), md);
+  assert.ok(md.includes(`git -C '${path}' push -u origin main`), md);
+  assert.ok(!md.includes(`"${path}"`), 'double quotes would run the substitution');
+  assert.ok(md.includes('git -C plain push -u origin main'), 'a plain name needs no quotes');
+});
+
+test('github-checklist shows a sentence instead of a command for a folder name with a single quote', () => {
+  // PowerShell also ends a single-quoted string at the typographic quotes U+2018 to U+201B.
+  for (const quote of ["'", String.fromCharCode(0x2019)]) {
+    const path = `it${quote}s $(echo pwned)`;
+    const { root } = multiRepoWorkspace({ registered: true, names: [path, 'plain'], visibility: { [path]: 'private', plain: 'private' } });
+    for (const lang of ['en', 'de']) {
+      const file = join(root, '.claude', 'workspace.json');
+      writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), language: { docs: lang } }));
+      rmSync(join(root, 'docs', 'github-settings.md'), { force: true });
+      assert.equal(cli('github-checklist', root, '--owner', 'acme', '--name', `${path}=one`, '--done', 'plain=create').status, 0);
+      const md = read(root, 'docs/github-settings.md');
+      assert.doesNotMatch(md, /gh repo create acme\/one|git -C .*echo pwned/);
+      assert.equal(md.split(lang === 'de' ? 'einfaches Anf' : 'a single quote').length, 3, 'one sentence for create, one for push');
+      assert.ok(md.includes('gh api --method PUT repos/acme/one/vulnerability-alerts'), 'the settings commands do not need the path');
+    }
+  }
 });

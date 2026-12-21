@@ -119,8 +119,14 @@ function settingsCommands(slug, { ciOk, visibility }) {
 
 const createCommand = (slug, visibility, path) => ['gh', 'repo', 'create', slug, `--${visibility}`, '--source', path, '--remote', 'origin'];
 const pushCommand = (path) => ['git', '-C', path, 'push', '-u', 'origin', 'main'];
-// A command as one shell line: arguments with brackets or blanks get double quotes.
-const shellLine = (cmd) => cmd.map((a) => (/^[\w./=:@%+-]+$/.test(a) ? a : `"${a}"`)).join(' ');
+// A single quote cannot be written the same way for bash and PowerShell; PowerShell also ends a string at U+2018 to U+201B.
+const QUOTE = /['\u2018-\u201b]/;
+/**
+ * A command as one shell line: arguments with brackets, blanks or other special characters get single quotes, which keep
+ * `$` and backticks literal in bash and PowerShell. Null when an argument holds a single quote itself.
+ */
+const shellLine = (cmd) => (cmd.some((a) => QUOTE.test(a)) ? null
+  : cmd.map((a) => (/^[\w./=:@%+-]+$/.test(a) ? a : `'${a}'`)).join(' '));
 
 function section(repo, tx, stepsMode) {
   const { path, slug, remote, visibility, done, date } = repo;
@@ -128,7 +134,10 @@ function section(repo, tx, stepsMode) {
   if (slug === null) return [`## ${path}`, '', ...lines(tx.nonGithub), ''];
   const cmds = settingsCommands(slug, repo);
   const t = (key) => lines(fill(tx[key], { slug, check: REQUIRED_CHECK, ruleset: RULESET_BODY.name, date }));
-  const block = (cmd) => ['  ```', `  ${shellLine(cmd)}`, '  ```'];
+  const block = (cmd) => {
+    const line = shellLine(cmd);
+    return line === null ? t('noCommand') : ['  ```', `  ${line}`, '  ```'];
+  };
   // A settings command ticked on its own (`settings:<name>`) shows as done; requiring ci-ok later stays open.
   const ticked = (name) => done.has(`settings:${name}`);
   const later = repo.ciOk ? [] : [...t('requireLater'), ...block(cmds.requireLater)];

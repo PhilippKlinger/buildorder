@@ -22,6 +22,7 @@
   "verify": "- [ ] Prüfen: `gh api repos/{{slug}}/rulesets` listet das Ruleset `{{ruleset}}`.",
   "createDone": "- [x] Repo auf GitHub angelegt ({{date}})",
   "createOpen": "- [ ] Repo auf GitHub anlegen (noch kein GitHub-Remote)",
+  "noCommand": "  Kein fertiger Befehl: Der Ordnername enthält ein einfaches Anführungszeichen, das sich nicht für jede Shell sicher schreiben lässt. Benenne den Ordner um oder schreibe den Befehl selbst.",
   "pushDone": "- [x] `main` gepusht ({{date}})",
   "pushOpen": "- [ ] `main` ins neue Repo pushen",
   "settingsDone": "- [x] GitHub-Einstellungen angewendet ({{date}})",
