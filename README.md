@@ -196,7 +196,7 @@ shell command writes, and files with the same name deeper in a repo, such as tem
 
 **Secret guard** (`git commit` through the Bash or PowerShell tool). It scans the added lines of the staged and
 unstaged changes of tracked files, and the untracked files when a `git add` runs before the commit in the same
-command. It flags secret files by name (`.env` with any suffix except templates such as `.env.example`, `.envrc`,
+command. It flags secret files by name (`.env` and `.env.<name>` except templates such as `.env.example`, `.envrc`,
 `.npmrc`, `.netrc`, `*.tfvars`, private keys, `*.pem` and similar) and a fixed list of patterns
 (private keys, AWS, GitHub, Slack and Google keys, `sk-` API keys, Django `SECRET_KEY`, quoted passwords and
 tokens), and shows the findings masked. It fails closed: when git output cannot be read, the command does not
@@ -224,8 +224,8 @@ Known limits:
   or `git diff` (`review`, `secure`, `deploy-gate`), git follows the repo's config; only filter commands are checked before.
 - Shell aliases, git aliases and disguised commands are not recognised.
 - Only `commit` is scanned, not `merge`, `cherry-pick` or `am`, nor tools that commit without the word `git`.
-- Secret files are flagged by name alone, so an `.npmrc` or `.envrc` without a secret is denied too; commit such a file
-  yourself outside Claude Code.
+- Secret files are flagged by name alone, so an `.npmrc`, `.envrc`, `.env.test` or `.env.defaults` without a secret is
+  denied too; commit such a file yourself outside Claude Code.
 - A secret assigned without quotes (`DB_PASSWORD=value`) is not found, and a value that contains a placeholder
   word such as `example` or `your_` is ignored.
 - `onFailure: block` needs `node`: without it, every `git` command through these tools is denied in every project
@@ -247,8 +247,8 @@ Known limits:
   permission. For a failed run, excerpts of the CI log enter the model's context.
 - No telemetry. Buildorder's own steps send data only when `/buildorder:radar` fetches the fixed public Claude Code pages
   (WebFetch), in the GitHub step of `/buildorder:init` (the `gh` reads, creating the repo, the push and the settings, see
-  above) and through the `gh` commands of `/buildorder:deploy-gate`, `/buildorder:deps` and `/buildorder:ci-fix`, each
-  after your permission. What Claude Code itself sends to the model is not covered by this.
+  above) and through the `gh` commands of `/buildorder:deploy-gate`, `/buildorder:deps` and `/buildorder:ci-fix`
+  (`deploy-gate` may also run `git fetch`), each after your permission. What Claude Code itself sends to the model is not covered by this.
 - Hooks are guardrails, not a guarantee; see [Security model](#security-model) for what they do and their known
   limits.
 - Private repos skip CodeQL and Dependency Review (paid GitHub products: GitHub Code Security, which GitHub offers only
