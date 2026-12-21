@@ -3,7 +3,7 @@
 // doc-map). A file is replaced only while it is exactly what buildorder wrote (its hash in
 // `templateHashes` of workspace.json); anything else is reported as skip-modified and never overwritten.
 // It writes nothing inside a code repo and never Claude Code's settings.local.json.
-import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { BUILDORDER_VERSION } from './detect.mjs';
 import { readJson, writeJson } from './fsx.mjs';
@@ -53,10 +53,13 @@ function escapesRoot(root, abs) {
   }
 }
 
+/** True when `abs` itself is a link, also a dangling one (existsSync calls that missing). */
+const isLink = (abs) => lstatSync(abs, { throwIfNoEntry: false })?.isSymbolicLink() ?? false;
+
 /**
  * The files sync may write: CLAUDE.md and the doc-map files named in `ws.docs` (default names when unset),
  * each with its template. A path outside the root, inside a repo of the workspace, in .claude/ (workspace.json,
- * Claude Code's settings and settings.local.json) or in a .git folder is left out with a note.
+ * Claude Code's settings and settings.local.json) or in a .git folder is left out with a note, and so is a link.
  */
 function targets(root, ws, notes) {
   const name = (key) => (typeof ws.docs?.[key] === 'string' && ws.docs[key] !== '' ? ws.docs[key] : DOC_MAP[key]);
@@ -87,6 +90,10 @@ function targets(root, ws, notes) {
     }
     if (escapesRoot(root, abs)) {
       notes.push(`${path}: resolves outside the workspace (a link); sync leaves it alone`);
+      return false;
+    }
+    if (isLink(abs)) {
+      notes.push(`${path}: is a link; sync leaves it alone`);
       return false;
     }
     if (seen.has(rel)) return false;
@@ -122,7 +129,7 @@ export function sync(wsRoot, { apply = false } = {}) {
     const { text, record } = renderTemplate(lang, template, vals);
     if (!existsSync(abs)) {
       changes.push({ path, action: 'add' });
-      writes.push({ abs, text });
+      writes.push({ abs, text, flag: 'wx' }); // a new file: never through something that appeared since
       records[path] = record;
       continue;
     }
@@ -149,9 +156,9 @@ export function sync(wsRoot, { apply = false } = {}) {
   }
 
   if (apply) {
-    for (const { abs, text } of writes) {
+    for (const { abs, text, flag } of writes) {
       mkdirSync(dirname(abs), { recursive: true });
-      writeFileSync(abs, text);
+      writeFileSync(abs, text, { flag: flag ?? 'w' });
     }
     const next = { ...ws, buildorderVersion: BUILDORDER_VERSION, templateHashes: { ...recorded, ...records } };
     if (JSON.stringify(next) !== JSON.stringify(ws)) writeJson(join(root, ...WORKSPACE_JSON.split('/')), next);

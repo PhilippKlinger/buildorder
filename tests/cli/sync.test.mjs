@@ -3,7 +3,7 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { walk } from '../../plugins/buildorder/lib/fsx.mjs';
 import { cleanup, cli, codeRepo, gitIn, tmp, write } from '../helpers/cli.mjs';
@@ -179,6 +179,32 @@ test('sync refuses a doc-map target that leaves the workspace through a symlink'
   assert.ok(out.changes.every((c) => c.path !== 'escape/HANDOFF.md'), JSON.stringify(out.changes));
   assert.ok(out.notes.some((n) => n.includes('escape/HANDOFF.md')), JSON.stringify(out.notes));
   assert.deepEqual(readdirSync(outside), [], 'nothing written outside the workspace');
+});
+
+test('sync writes through no link at the target file itself, existing or dangling', (t) => {
+  const dir = tmp('sync file link');
+  const outside = tmp('sync file link outside');
+  scaffold(dir, '--name', 'demo');
+  const older = '# CLAUDE.md\n\nolder text\n';
+  fromOlderTemplate(dir, 'CLAUDE.md', older);
+  write(outside, { 'CLAUDE.md': older });
+  rmSync(join(dir, 'CLAUDE.md'));
+  rmSync(join(dir, 'HANDOFF.md'));
+  try {
+    symlinkSync(join(outside, 'CLAUDE.md'), join(dir, 'CLAUDE.md'), 'file');
+    symlinkSync(join(outside, 'HANDOFF.md'), join(dir, 'HANDOFF.md'), 'file'); // its target does not exist
+  } catch (err) {
+    t.skip(`cannot create a file link here: ${err.code}`);
+    return;
+  }
+  const out = sync(dir, '--apply');
+  assert.equal(read(outside, 'CLAUDE.md'), older, 'the file behind the link keeps its text');
+  assert.deepEqual(readdirSync(outside), ['CLAUDE.md'], 'nothing created behind the dangling link');
+  for (const f of ['CLAUDE.md', 'HANDOFF.md']) {
+    assert.ok(lstatSync(join(dir, f)).isSymbolicLink(), `${f} stays a link`);
+    assert.ok(out.changes.every((c) => c.path !== f), JSON.stringify(out.changes));
+    assert.ok(out.notes.some((n) => n.startsWith(`${f}: `) && n.includes('link')), JSON.stringify(out.notes));
+  }
 });
 
 test('sync in a folder without workspace.json refuses with a friendly message', () => {
