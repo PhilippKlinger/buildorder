@@ -42,6 +42,8 @@ Dev-Server, Builds und Deploys startet der Nutzer selbst.
   einem Satz und arbeite dann wie beauftragt weiter.
 - Kleine, überprüfbare Schritte. Dauerhafte Annahmen in `assumptions.md`, Entscheidungen mit Begründung in `DECISIONS.md`.
 - „Fertig“ heißt: gegen die Quelle geprüft (Test, Lauf, Befund), nicht nur gegen den Backlog-Text. Die CI ist maßgeblich.
-- `main` bleibt stabil; jede Änderung läuft über einen Branch und einen Pull Request. Conventional Commits.
+- `main` bleibt stabil; jede Änderung läuft über einen Branch und einen Pull Request.
+- Conventional Commits: eine Sache pro Commit, Betreff im Imperativ und höchstens 72 Zeichen, Body mit dem Warum, wenn
+  der Betreff es nicht erklärt.
 - Docs auf Deutsch mit Umlauten; Fachbegriffe bleiben englisch. Commits, Branches, Pull Requests und Code-Kommentare
   auf Englisch.

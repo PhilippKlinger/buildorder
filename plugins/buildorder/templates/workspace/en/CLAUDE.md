@@ -41,5 +41,7 @@ Dev servers, builds and deploys are started by the user.
   readings lead to substantially different work. If you think the task is wrong, say so in one sentence, then proceed as asked.
 - Small, verifiable steps. Lasting assumptions go to `assumptions.md`, decisions with their reason to `DECISIONS.md`.
 - "Done" means checked against the source (test, run, finding), not only against the backlog text. CI is authoritative.
-- `main` stays stable; every change goes through a branch and a pull request. Conventional Commits.
+- `main` stays stable; every change goes through a branch and a pull request.
+- Conventional Commits: one thing per commit, subject in the imperative and at most 72 characters, a body with the why
+  when the subject does not explain it.
 - Docs, commits, branches, pull requests and code comments in English.
