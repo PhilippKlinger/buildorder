@@ -6,12 +6,29 @@ An open-source Claude Code plugin: project rules for your AI agent, hooks that c
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/PhilippKlinger/buildorder/badge)](https://scorecard.dev/viewer/?uri=github.com/PhilippKlinger/buildorder)
 [![License](https://img.shields.io/github/license/PhilippKlinger/buildorder)](LICENSE)
 
+Your agent writes the code. Buildorder builds the engineering around it:
+
+- **No secrets in commits:** inside a Buildorder workspace, a hook scans the changes before the agent's `git commit` and denies it when it finds a key, a token or an `.env` file.
+- **An agent that knows your project:** rules, backlog, decisions and the last handoff live in one workspace, and `/buildorder:kickoff` starts each session from them.
+- **New projects start with a pipeline:** tests, linting, dependency audit, gitleaks and more run in CI from the first commit, for Django, Python, Go, React and Angular.
+
+This is what the agent gets back when it tries to commit an AWS key and an `.env` file:
+
+```text
+buildorder: possible secrets in the staged or unstaged changes of this commit, so it was blocked:
+- .env is a secret file (never commit it)
+- src/storage.js:3 AWS Access Key AKIA...
+Remove them or move them to an environment variable or a gitignored file, then commit again.
+```
+
+The hooks are guardrails, not a guarantee: the [security model](#security-model) names what they do not catch.
+
 ## Table of Contents
 
-- [Architecture](#architecture)
 - [Requirements](#requirements)
 - [Installation](#installation)
 - [Quickstart](#quickstart)
+- [Architecture](#architecture)
 - [How it differs from `/init`](#how-it-differs-from-init)
 - [What you get](#what-you-get)
 - [What CI checks](#what-ci-checks)
@@ -19,31 +36,6 @@ An open-source Claude Code plugin: project rules for your AI agent, hooks that c
 - [Limits and safety](#limits-and-safety)
 - [Related repositories](#related-repositories)
 - [License](#license)
-
-## Architecture
-
-Your agent writes the code. Buildorder builds the engineering around it.
-
-Skills guide the agent through setup, sessions and reviews. Deterministic work such as repo detection and scaffolding
-runs in a Node.js CLI. Hooks deny commits with detected secrets and writes to protected files before they run.
-
-```mermaid
-flowchart LR
-  dev["Developer"]
-  cc["Claude Code"]
-  bo["Buildorder plugin<br/>skills, hooks, CLI"]
-  subgraph wsf["Workspace folder"]
-    docs["Docs: CLAUDE.md, doc-map, workspace.json<br/>(private git repo)"]
-    repo["Code repo<br/>(own git repo, ignored by the docs repo)"]
-  end
-  gh["GitHub<br/>Actions, rulesets"]
-  dev -->|"prompts, confirms"| cc
-  cc -->|"runs skills and hooks"| bo
-  bo -->|"writes and reads"| docs
-  bo -->|"writes the pipeline, checks commits"| repo
-  dev -->|"pushes, applies the settings checklist"| gh
-  repo -->|"CI on push and pull request"| gh
-```
 
 ## Requirements
 
@@ -87,6 +79,29 @@ If you run it inside the existing repo itself, init offers to move the repo into
 folder can become the workspace; it moves nothing without your OK. Afterwards, open a new session so the hooks
 load, and start with `/buildorder:kickoff`. After updating the plugin, run `/buildorder:sync` to bring the
 workspace files up to the installed version, and `/buildorder:radar` to see what is new in Claude Code.
+
+## Architecture
+
+Skills guide the agent through setup, sessions and reviews. Deterministic work such as repo detection and scaffolding
+runs in a Node.js CLI. Hooks deny commits with detected secrets and writes to protected files before they run.
+
+```mermaid
+flowchart LR
+  dev["Developer"]
+  cc["Claude Code"]
+  bo["Buildorder plugin<br/>skills, hooks, CLI"]
+  subgraph wsf["Workspace folder"]
+    docs["Docs: CLAUDE.md, doc-map, workspace.json<br/>(private git repo)"]
+    repo["Code repo<br/>(own git repo, ignored by the docs repo)"]
+  end
+  gh["GitHub<br/>Actions, rulesets"]
+  dev -->|"prompts, confirms"| cc
+  cc -->|"runs skills and hooks"| bo
+  bo -->|"writes and reads"| docs
+  bo -->|"writes the pipeline, checks commits"| repo
+  dev -->|"pushes, applies the settings checklist"| gh
+  repo -->|"CI on push and pull request"| gh
+```
 
 ## How it differs from `/init`
 
