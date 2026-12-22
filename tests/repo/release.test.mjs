@@ -33,9 +33,9 @@ test('README and CHANGELOG exist and the CHANGELOG covers the plugin version', (
   assert.ok(read('CHANGELOG.md').includes(`## [${version}]`), 'CHANGELOG needs a section for the plugin version');
 });
 
-test('README and CHANGELOG name no person', () => {
+test('README, CHANGELOG and docs name no person', () => {
   assert.ok(NAME_PARTS.length > 0 && namesPerson(author), 'the check must have a name to look for');
-  for (const f of ['README.md', 'CHANGELOG.md']) {
+  for (const f of ['README.md', 'CHANGELOG.md', ...trackedFiles().filter((p) => p.startsWith('docs/'))]) {
     assert.ok(!namesPerson(read(f)), `${f} must not name a person`);
   }
 });
@@ -67,8 +67,8 @@ test('the release workflow attests the release archive with least privilege', ()
   }
 });
 
-test('the README quickstart describes 1.3: several repos, the question limits and skill removal (review 1.3 M9)', () => {
-  const quick = read('README.md').replace(/\s+/g, ' ');
+test('the usage guide describes 1.3: several repos, the question limits and skill removal (review 1.3 M9)', () => {
+  const quick = read('docs/usage.md').replace(/\s+/g, ' ');
   assert.doesNotMatch(quick, /a folder that holds one existing git repo\./);
   assert.match(quick, /or in a folder with one or more existing git repos/);
   assert.match(quick, /at most 8 shared questions, plus at most 3 per code repo/);
