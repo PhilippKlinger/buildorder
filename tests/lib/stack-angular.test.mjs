@@ -136,6 +136,12 @@ test('the angular starter overrides cross-spawn, minimatch, semver and vite with
   assert.deepEqual(glob.map(([, entry]) => entry.version), ['1.1.0']);
 });
 
+test('the angular lock holds no parse5 with the low-surrogate denial of service (GHSA-wp8c-jm64-5g84)', () => {
+  const { packages } = JSON.parse(starterFile('package-lock.json'));
+  const copies = Object.entries(packages).filter(([path]) => path.endsWith('node_modules/parse5'));
+  assert.deepEqual(copies.map(([, entry]) => entry.version), ['8.1.1']);
+});
+
 test('angular starter: .gitattributes forces LF', () => {
   assert.match(starterFile('.gitattributes'), /^\* text=auto eol=lf$/m);
   assert.match(starterFile('.prettierrc'), /"endOfLine": "lf"/);
