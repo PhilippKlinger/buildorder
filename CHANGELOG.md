@@ -5,6 +5,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project follows [Semantic Versioning](https://semver.org/). Versions below 1.0.0 are pre-releases;
 interfaces may change.
 
+## [1.3.5] - 2026-12-22
+
+### Security
+
+- Angular starter: `parse5` 8.1.1 in the lockfile (GHSA-wp8c-jm64-5g84, high, development dependency). With 8.0.1 the `npm audit` step of the generated pipeline fails. Projects created from an earlier starter update it themselves with `npm update parse5`.
+
+### Changed
+
+- Workspace templates (de, en): the commit rule asks for one thing per commit, an imperative subject of at most 72 characters and a body with the reason when the subject does not explain it. Existing workspaces keep their text.
+
 ## [1.3.4] - 2026-12-21
 
 ### Security
@@ -240,6 +250,7 @@ First pre-release.
   handoff reminder on stop.
 - Skills: `/buildorder:init`, `kickoff`, `handoff`, `assess`, `review` and `secure`.
 
+[1.3.5]: https://github.com/PhilippKlinger/buildorder/releases/tag/v1.3.5
 [1.3.4]: https://github.com/PhilippKlinger/buildorder/releases/tag/v1.3.4
 [1.3.3]: https://github.com/PhilippKlinger/buildorder/releases/tag/v1.3.3
 [1.3.2]: https://github.com/PhilippKlinger/buildorder/releases/tag/v1.3.2
